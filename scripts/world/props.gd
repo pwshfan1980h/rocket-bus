@@ -6,6 +6,7 @@ extends Node2D
 
 const LIGHT_TEX := preload("res://assets/sprites/light_radial.png")
 
+var bus: Bus
 var terrain: Terrain
 var biome: Dictionary
 var perches: Array[Vector2] = []
@@ -47,6 +48,8 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	if is_instance_valid(bus) and bus.rocket_firing and not bus.is_crashed:
+		_break_props()
 	if biome.get("floating", false):
 		queue_redraw()  # alien plants pulse and sway
 	for i in _blinkers.size():
@@ -164,7 +167,12 @@ func _cactus(p: Vector2, s: float, f: float) -> void:
 	_r(p.x + 6 * f - (3 if f < 0 else 0), p.y - h * 0.85, 3, h * 0.33, g)  # arm up
 	_r(p.x - 3 * f - (4 if f > 0 else 0), p.y - h * 0.4, 4, 3, g)
 	_r(p.x - 6 * f - (3 if f > 0 else 0), p.y - h * 0.62, 3, h * 0.24, g)
-	_r(p.x + 1, p.y - h * 0.7, 1, 1, Color("#ff70a0"))  # flower
+	_r(p.x - 3, p.y - h, 1, h, Color("#c7e46c"))
+	_r(p.x + 2, p.y - h, 1, h, d)
+	for k in 5:
+		_r(p.x + 1, p.y - h + 4 + 4 * k, 1, 1, Color("#fcf985"))
+	_r(p.x - 1, p.y - h - 3, 4, 3, Color("#ff3982"))
+	_r(p.x, p.y - h - 4, 2, 2, Color("#ffd789"))
 
 
 func _rock(p: Vector2, s: float) -> void:
@@ -206,8 +214,14 @@ func _bigtree(p: Vector2, s: float, f: float) -> void:
 	_r(p.x - 3, p.y - h, 6, h, trunk)
 	_r(p.x - 5, p.y - 4, 10, 4, trunk)  # roots
 	for c in [Vector3(0, -h - 8, 18), Vector3(-14 * f, -h + 2, 13), Vector3(14 * f, -h, 14), Vector3(4 * f, -h - 18, 12)]:
-		draw_circle(p + Vector2(c.x, c.y) * Vector2(1, 1), c.z * s, leaf)
-		draw_circle(p + Vector2(c.x - 4, c.y - 4), c.z * s * 0.45, leaf_l)
+		var center := p + Vector2(c.x, c.y)
+		draw_circle(center, c.z * s, Color("#12433a"))
+		for i in 10:
+			var angle := PI + i * PI / 10.0
+			var tip: Vector2 = center + Vector2.from_angle(angle) * c.z * s * 0.73
+			draw_circle(tip, c.z * s * 0.38, leaf if i > 6 else leaf_l)
+			_r(tip.x - 3, tip.y - 4, 5, 2, Color("#8fd540"))
+			_r(tip.x, tip.y + 2, 4, 2, Color("#1a623e"))
 	for k in 3:  # vines
 		var vx := p.x + (k - 1) * 12 * s
 		draw_line(Vector2(vx, p.y - h + 4), Vector2(vx + 2, p.y - h + 24 + k * 6), Color("#3a8a3a"), 1.0)
@@ -221,6 +235,10 @@ func _pine(p: Vector2, s: float, snowy: bool) -> void:
 		var y := p.y - 8 - k * 10 * s
 		var pts := PackedVector2Array([Vector2(p.x - w, y), Vector2(p.x + w, y), Vector2(p.x, y - 16 * s)])
 		draw_colored_polygon(pts, g)
+		draw_colored_polygon(PackedVector2Array([pts[0], pts[2], Vector2(p.x + 1, y - 3)]), Color("#38857b"))
+		for i in 7:
+			var bx := p.x - w + i * w * 0.28
+			_r(bx, y - 2, 3, 2 + (i * 3 + k) % 5, Color("#afd9fd") if snowy else g)
 		if snowy:
 			draw_colored_polygon(PackedVector2Array([Vector2(p.x - w * 0.45, y - 9 * s), Vector2(p.x + w * 0.45, y - 9 * s),
 					Vector2(p.x, y - 16 * s)]), Color("#f0f6ff"))
@@ -386,3 +404,31 @@ func _busstop(p: Vector2) -> void:
 	for k in 4:
 		for j in 2:
 			_r(p.x + 6 + j * 4, p.y - 1 + k * 2 - 1, 4, 2, Color.WHITE if (k + j) % 2 == 0 else Color.BLACK)
+
+
+## Light roadside objects come loose in the exhaust. Trees and route signs stay.
+func _break_props() -> void:
+	var jet := bus.chassis.to_global(Vector2(-94,11))
+	for i in range(_items.size()-1,-1,-1):
+		var item := _items[i]
+		if jet.distance_squared_to(item.at)>2600 or item.kind not in ["post","snowman","cactus","bin","crystal","flag","skull","fern","hydrant","alienplant"]:
+			continue
+		_items.remove_at(i)
+		queue_redraw()
+		var chips := CPUParticles2D.new()
+		chips.one_shot = true
+		chips.amount = 12
+		chips.explosiveness = 1
+		chips.position = item.at - Vector2(0,9)
+		chips.direction = Vector2(-1,-1)
+		chips.spread = 45
+		chips.initial_velocity_min = 80
+		chips.initial_velocity_max = 190
+		chips.gravity = Vector2(0,380)
+		chips.scale_amount_min = 2
+		chips.scale_amount_max = 5
+		chips.color = Color("#73b74b") if item.kind in ["cactus","fern"] else Color(biome.ground.surface.top)
+		add_child(chips)
+		chips.finished.connect(chips.queue_free)
+		chips.emitting = true
+		Audio.play("clank",-18,1.4)

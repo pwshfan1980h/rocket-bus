@@ -6,15 +6,22 @@ var _prompt: Label
 
 
 func _ready() -> void:
-	var bg := ColorRect.new()
-	bg.color = Color("#1a0f29")
-	bg.size = Vector2(480, 270)
+	var bg := TextureRect.new()
+	bg.texture = preload("res://assets/depot/sunset.png")
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.size = Vector2(480,270)
 	add_child(bg)
-	var title := _center("ROCKET BUS", 96, 32, Color("#ffcc26"), 6)
-	title.label_settings.shadow_size = 2
-	title.label_settings.shadow_color = Color("#ff4aa8")
-	title.label_settings.shadow_offset = Vector2(3, 3)
-	_prompt = _center("CLICK OR PRESS ANY KEY", 160, 8, Color.WHITE, 2)
+	var coach := Sprite2D.new()
+	coach.texture = preload("res://assets/depot/coach.png")
+	coach.position = Vector2(51, 106)
+	coach.centered = false
+	coach.scale = Vector2(255, 151) / coach.texture.get_size()
+	coach.texture_filter = TEXTURE_FILTER_LINEAR
+	add_child(coach)
+	for i in 4:
+		var line := _center(["CLICK","OR PRESS","ANY KEY","TO START"][i],83 + i*23, 8, Color("#ffe9ad"), 0)
+		line.position.x = 166
+		if i == 3: _prompt = line
 	# Test hook: ?autotest in the page URL skips the "press any key" wait.
 	if OS.has_feature("web") and str(JavaScriptBridge.eval("location.search")).contains("autotest"):
 		get_tree().create_timer(1.0).timeout.connect(_start)

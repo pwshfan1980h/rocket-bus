@@ -1,9 +1,11 @@
 class_name Levels
-## The 24 levels: 6 worlds x 4. Each level is a short recipe; `_build` turns it into
+## 25 stunt routes and seven jobs. Each level is a short recipe; `_build` turns it into
 ## a long course (see terrain.gd for the segment format). The same recipe always
 ## builds the same course (seeded by the title), so tuning = editing numbers here.
 
-const WORLDS := ["DESERT", "JUNGLE", "MOUNTAINS", "SNOW", "VOLCANO", "MOON", "BORDER"]
+# Save IDs never change when the play order changes.
+const REGIONS := [[0,1,26,2,27,3], [25,31], [4,28,5,29,6,30,7], [8,9,10,11],
+	[12,13,14,15], [16,17,18,19], [20,21,22,23], [24]]
 ## The ramp alone carries the bus ~200px, so every gap gets this much extra to make the rocket matter.
 const GAP_EXTRA := 100.0
 
@@ -37,23 +39,37 @@ const RECIPES := [
 	["ANOMALOUS RIDE", "border", 8, ["chasm"], [260, 320], 50, 40, {}],
 ]
 const CHECKPOINT_EVERY := 3  ## jumps between checkpoints
-const FUEL_EVERY := 2  ## jumps between fuel cans
+const FEATURES := ["FREIGHT TRAINS / FALLING ROAD", "SWING BRIDGES / FALLS",
+	"ROCKFALL / CABLE CARS", "THIN ICE / AVALANCHE", "VENTS / MAGMA TIDE",
+	"ORBITAL SLINGSHOT", "INVERSION GATES"]
+const COMET_HEIGHT := 132.0
 
 static var _cache: Array = []
 
 
 static func count() -> int:
-	return RECIPES.size()
+	return RECIPES.size()+Jobs.IDS.size()
+
+
+static func next_level(index: int) -> int:
+	for i in REGIONS.size():
+		var row: int = REGIONS[i].find(index)
+		if row < 0: continue
+		if row+1 < REGIONS[i].size(): return REGIONS[i][row+1]
+		if i+1 < REGIONS.size(): return REGIONS[i+1][0]
+	return -1
 
 
 static func get_level(i: int) -> Dictionary:
 	if _cache.is_empty():
 		for k in RECIPES.size():
 			_cache.append(_build(k, RECIPES[k]))
+		_cache.append_array(Jobs.build())
 	return _cache[clampi(i, 0, count() - 1)]
 
 
 static func code(i: int) -> String:
+	if i >= RECIPES.size(): return "J-%d"%(i-RECIPES.size()+1)
 	return "%d-%d" % [i / 4 + 1, i % 4 + 1]
 
 
@@ -70,89 +86,61 @@ static func _build(index: int, r: Array) -> Dictionary:
 	var opts: Dictionary = r[7]
 	var zone: String = opts.get("zone", "")
 	var difficulty := clampf(index / 23.0, 0.0, 1.0)
-	var downhill_chance: float = 0.25 + 0.25 * difficulty  # more downhill landings in later worlds
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(title)
-
-	var segs: Array = [_f(700 if index == 0 else 500)]
-	var height := 0.0  # rough road height, kept within bounds
+	var segs: Array = [_f(530 if index == 0 else 330)]
+	var height := 0.0
 	for j in jumps:
-		# The run between jumps: 2-4 varied pieces.
-		for k in rng.randi_range(2, 4):
-			var roll := rng.randf()
-			if roll < 0.3:
-				segs.append(_f(rng.randf_range(220, 480)))
-			elif roll < 0.55:
-				# Bumps must be long and gentle enough for a 100px bus: >= 300px per wave.
-				var hill_len := rng.randf_range(300, 620)
-				var waves := 2 if hill_len >= 600 else 1
-				var amp := minf(8 + 22 * difficulty * rng.randf(), hill_len / waves / 16.0)
-				segs.append(_h(hill_len, amp, waves))
-			elif roll < 0.8:
-				var dy := rng.randf_range(30, 40 + 70 * difficulty)
-				if height < -200 or (height < 150 and rng.randf() < 0.5):
-					dy = absf(dy)  # downhill
-				else:
-					dy = -absf(dy)
-				height += dy
-				segs.append(_s(rng.randf_range(300, 420), dy))
-			elif zone != "":
-				segs.append(_f(80))
-				segs.append({"t": zone, "len": rng.randf_range(160, 280)})
-			else:
-				segs.append(_f(rng.randf_range(260, 420)))
-		# Long, hard levels get a can before every jump; early ones every other jump.
-		if j > 0 and (index >= 8 or j % FUEL_EVERY == 0):
-			segs.append(_f(120))
-			segs.append(_fuel())
-		# Flat run-up, then the jump. Never straight off mud/ice: the bus needs to get up to speed.
-		if segs[-1].t in ["mud", "ice"]:
-			segs.append(_f(300))
-		segs.append(_f(rng.randf_range(380, 520)))
+		# Ridge, valley, staircase and rolling pass. Every stage has a rhythm.
+		var shape: Array = [[-1,-1,1,1], [1,1,-1,-1], [-1,1,-1,1], [1,-1,-1,1]][index % 4]
+		var direction: float = shape[j % 4]
+		if absf(height) > 320:
+			direction = -signf(height)
+		var dy := direction * rng.randf_range(90, 148 + 70 * difficulty)
+		if index == 0 and j == 0:
+			dy = -60
+		var run := maxf(420, absf(dy) * (3.6 if dy < 0 else 3.15))
+		segs.append(_s(run, dy))
+		height += dy
+		if zone != "" and (j + index) % 2 == 0:
+			segs.append({"t": zone, "len": 210})
+		elif j > 0 and j % 3 == 1:
+			segs.append(_h(390, rng.randf_range(22, 38), 1))
+		segs.append(_f(180))
+		segs.append(_fuel())
+		segs.append(_f(285 if dy > 0 else 370))
 		var gap_len := rng.randf_range(gap_range[0], gap_range[1])
 		var kind: String = kinds[rng.randi() % kinds.size()]
-		# Far sides can drop a lot but only rise a little (rising landings are brutal).
-		var land_dy := 0.0 if dy_range <= 0 else rng.randf_range(-minf(dy_range, 30.0), dy_range)
+		var drop := j % 3 == 1
+		var land_dy := rng.randf_range(70, 100 + dy_range) if drop else rng.randf_range(-minf(dy_range, 32), 26)
 		height += land_dy
-		# Setpieces break up the run-up / ramp / gap rhythm once the player knows the basics.
-		var setpiece := ""
-		if index >= 2 and index < 20 and j > 0:  # (the moon's long gaps stay plain)
-			var roll := rng.randf()
-			if roll < 0.12 + 0.12 * difficulty:
-				setpiece = "double"
-			elif roll < 0.3 + 0.1 * difficulty:
-				setpiece = "downhill"
-		if setpiece == "downhill":  # come down a hill straight onto the ramp, land lower still
-			segs.pop_back()
-			segs.append(_s(rng.randf_range(320, 400), rng.randf_range(60, 90)))
-			segs.append(_f(rng.randf_range(260, 320)))
-			land_dy = absf(land_dy) * 0.5 + 30.0
-			height += 120.0
-		segs.append_array(_j(rng.randf_range(140, 170), rng.randf_range(45, 60), gap_len, kind, land_dy))
-		if setpiece == "double":  # a tiny island: land and launch again straight away
-			segs.append(_f(rng.randf_range(250, 290)))
-			segs.append_array(_j(rng.randf_range(130, 150), rng.randf_range(42, 52), gap_len * 0.7, kind, 0.0))
-		if index >= 2 and rng.randf() < downhill_chance:
-			# Downhill landing: tip the nose down to match the slope, then it levels out.
-			var fall := rng.randf_range(80, 150)
+		var rise := rng.randf_range(50, 64) if not drop else 62.0
+		segs.append_array(_j(170, rise, gap_len + (55 if drop else 0), kind, land_dy))
+		if j == 2 and index % 4 == 2 and index < 20:
+			segs.append_array([_f(320), _fuel(), _f(110)])
+			segs.append_array(_j(145, 49, gap_len * 0.72, kind))
+		if drop or (j + index) % 3 == 2:
+			var fall := rng.randf_range(84, 154)
 			height += fall
-			segs.append({"t": "landing", "len": rng.randf_range(320, 440), "dy": fall})
-			segs.append(_f(rng.randf_range(260, 380)))
-		elif index >= 1 and rng.randf() < 0.25 + 0.2 * difficulty:
-			# A kicker on the landing strip: free air for a flip, if you dare.
-			segs.append(_f(rng.randf_range(300, 360)))
-			segs.append({"t": "kicker", "len": rng.randf_range(80, 100), "rise": rng.randf_range(16, 24)})
-			segs.append(_f(rng.randf_range(320, 400)))
+			segs.append({"t": "landing", "len": 480, "dy": fall})
+			segs.append(_f(250))
 		else:
-			segs.append(_f(rng.randf_range(420, 560)))  # landing strip
+			segs.append(_f(540 if index < 20 else 780))
+		if j % 4 == 0 and j < jumps - 1:
+			segs.append_array([_f(140), {"t":"express","len":2090}, _f(220)])
 		if (j + 1) % CHECKPOINT_EVERY == 0 and j < jumps - 1:
 			segs.append({"t": "checkpoint"})
-			segs.append(_f(200))
-	segs.append(_f(400))
-	segs.append(_end())
-
-	return {"title": title, "biome": biome, "fuel": float(r[6]), "segments": segs,
+			segs.append(_f(220))
+	segs.append_array(finale())
+	return {"title": title, "biome": biome, "fuel": roundf(float(r[6]) * 1.35 + 20),
+		"segments": segs, "tags": [FEATURES[index / 4]],
 		"weather": opts.get("weather", ""), "music": opts.get("music", "")}
+
+
+static func finale() -> Array:
+	# A real lip with a continuous lower road, so a missed comet still finishes.
+	return [_f(90), _fuel(), _f(270), {"t":"kicker", "len":190, "rise":76, "comet":true},
+		_f(146), _end()]
 
 
 static func _f(length: float) -> Dictionary:

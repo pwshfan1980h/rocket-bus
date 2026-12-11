@@ -1,6 +1,6 @@
 # Credits
 
-Game and art: made for Rocket Bus.
+The depot illustrations, rear view of the bus and eight [regional panoramas](docs/panorama-prompts.md) were generated with OpenAI image generation for Rocket Bus.
 
 Font: Press Start 2P by CodeMan38 (SIL Open Font License, see assets/fonts/OFL.txt).
 

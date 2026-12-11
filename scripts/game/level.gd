@@ -1,14 +1,14 @@
 extends Node2D
 ## Plays GameState.current_level: title card, countdown, the run, and the
 ## results or retry screen.
-## Story legs (GameState.story_mode) add jobs on top: see StoryRun.
-## User args: --level=N (start at N)  --bot (autopilot)  --botall (bot plays every level, prints a report)
-##            --story=ID (play a story leg)  --botstory (bot plays every story leg)
+## --level=N selects a stable save ID. --botall runs all routes, --botjobs only jobs.
+## --launch drives the comet ramp using boost. --hold also keeps D held in flight.
 ## (Always test at normal speed: raising time_scale enlarges physics steps and changes outcomes.)
 
 enum State { INTRO, PLAY, WON, FAILED }
 
 const FAIL_TEXT := {
+	"avalanche":"BURIED",
 	"chasm": "FELL", "water": "DROWNED", "swamp": "SANK", "ice": "FROZEN",
 	"lava": "LAVA", "crash": "WRECKED", "cargo": "CARGO LOST", "mudslide": "BURIED",
 	"missed": "MISSED STOP",
@@ -68,10 +68,18 @@ var _leaving: Array[Dictionary] = []  ## riders fed up with the bonks: off at th
 var _ghost_run := PackedFloat32Array()
 var _recording := false
 var _max_x := -INF
-var _story: StoryRun  ## story-leg jobs (null in arcade levels)
-var _story_id := ""
-var _walked := 0  ## riders who quit during this run
+var _job: JobRun
 var _finish_blocked := ""
+var events: RouteEvents
+var express: Express
+var bonus := 0
+var combo := 0
+var flip_chain := 0
+var incident: Incident
+var dash: Dashboard
+var hint_tween: Tween
+var _final_call := false
+var _express_call := -1
 
 
 func _ready() -> void:
@@ -79,27 +87,14 @@ func _ready() -> void:
 	for a in _args:
 		if a.begins_with("--level=") and bot_report.is_empty():
 			GameState.current_level = int(a.substr(8))
-	_bot = "--bot" in _args or "--botall" in _args or "--botstory" in _args
+	_skip_intro = "--botall" in _args or "--botjobs" in _args
+	_bot = "--bot" in _args or _skip_intro
 	if _bot and bot_retries == 0:
 		GameState.checkpoint = {}
-	_skip_intro = "--botall" in _args or "--botstory" in _args
-	for a in _args:
-		if a.begins_with("--story="):
-			GameState.story_mode = true
-			if GameState.story.is_empty():
-				GameState.new_story()
-			GameState.story.at = a.substr(8)
-	if "--botstory" in _args:
-		GameState.story_mode = true
-		if GameState.story.is_empty():
-			GameState.new_story()
-			GameState.story.at = Story.ids()[0]
+	if "--botjobs" in _args and bot_report.is_empty():
+		GameState.current_level = Levels.RECIPES.size()
 	index = GameState.current_level
-	if GameState.story_mode:
-		_story_id = GameState.story.at
-		def = Story.leg(_story_id)
-	else:
-		def = Levels.get_level(index)
+	def = Levels.get_level(index)
 	if str(GameState.checkpoint.get("level", "")) == _level_key():
 		_resume = GameState.checkpoint.duplicate(true)
 		_cp_passed = _resume.x
@@ -121,6 +116,9 @@ func _ready() -> void:
 		world.camera.snap()
 	if not _resume.is_empty():
 		bus.fuel = _resume.fuel
+		bonus = _resume.get("bonus",0)
+		combo = _resume.get("combo",0)
+		flip_chain = _resume.get("flip_chain",0)
 		clock = _resume.clock
 		landings.assign(_resume.landings)
 		cleared = _resume.cleared
@@ -134,17 +132,32 @@ func _ready() -> void:
 	world.set_weather(def.get("weather", ""))
 	bus.headwind = world.weather.headwind if world.weather else 0.0
 	_hook_bus()
-	if _story_id != "":
-		_story = StoryRun.new().setup(self, def)
-		add_child(_story)
+	if def.has("job"):
+		_job = JobRun.new().setup(self, def)
+		add_child(_job)
+	for i in _resume.get("seats",[]).size():
+		var rider := bus.passengers.riders[i]
+		var seat: Array = _resume.seats[i]
+		bus.passengers.set_aboard(rider,seat[0])
+		rider.bonks = seat[1]
 	_recording = _resume.is_empty() and not _bot
 	if not _bot:
 		_spawn_ghost()
+		incident = Incident.new()
+		incident.level = self
+		world.add_child(incident)
 	world.start_ambience(def.get("music", ""))
+	if not _job:
+		events = RouteEvents.new()
+		events.level = self
+		world.add_child(events)
+		world.move_child(events,bus.get_index())
+	express = Express.new()
+	express.level = self
+	add_child(express)
 	_build_hud()
-	if _story:
-		_story.build_hud(_hud.layer)
-		_hud_lives()
+	if _job:
+		_job.build_hud(_hud.layer)
 	_update_riders()
 	_intro()
 
@@ -164,8 +177,8 @@ func _intro() -> void:
 		Audio.play("count_go", -4.0)
 		state = State.PLAY
 		bus.controls_enabled = true
-		if _story:
-			_story.start()
+		if _job:
+			_job.start()
 		return
 	if not _skip_intro:
 		bus.controls_enabled = true
@@ -204,9 +217,9 @@ func _intro() -> void:
 	Audio.play("count_go", -4.0)
 	state = State.PLAY
 	bus.controls_enabled = true
-	if _story:
-		_story.start()
-	if index == 0 and not _bot and not _story:
+	if _job:
+		_job.start()
+	if index == 0 and not _bot and not _job:
 		_hint("HOLD  D / RIGHT  TO DRIVE")
 
 
@@ -221,23 +234,22 @@ func _physics_process(delta: float) -> void:
 	clock += delta
 	var c := bus.chassis
 	var x := c.global_position.x
+	if events:
+		var hazard := events.step(delta)
+		if hazard != "":
+			_fail(hazard)
+			return
+	for i in world.terrain.express.size():
+		var start_x: float = world.terrain.express[i].x
+		if GameState.view_mode != 3 and x>start_x-390 and x<start_x and i > _express_call:
+			_express_call = i
+			_hint("EXPRESS AHEAD")
+	express.step(delta, x)
+	_hud.hint.visible = not express.visible
 	_max_x = maxf(_max_x, x)
 	while _recording and _ghost_run.size() / Ghost.STRIDE <= int(clock * Ghost.RATE):
 		Ghost.sample(bus, _ghost_run)
 	_hud.time.text = "%d.%d" % [int(clock), int(fmod(clock, 1.0) * 10)]
-	var ratio := bus.fuel_ratio()
-	_hud.fuel.size.x = roundf(60 * ratio)
-	var low := ratio <= 0.25 and ratio > 0.0
-	if low:
-		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.018)
-		_hud.fuel.color = Color("#ff3b3b").lerp(Color("#ffe066"), pulse * 0.45)
-		_hud.fuel_frame.position = Vector2(398 + (1 if int(Time.get_ticks_msec() / 60) % 2 == 0 else -1), 8)
-		_hud.fuel_frame.border_color = Color("#ff3b4e")
-	else:
-		_hud.fuel.color = Color("#ff4aa8") if ratio > 0.25 else Color("#5a2030")
-		_hud.fuel_frame.position = Vector2(398, 8)
-		_hud.fuel_frame.border_color = Color(1, 1, 1, 0.35)
-
 	var zone := ""
 	for w in bus.wheels:
 		var z := world.terrain.zone_at(w.global_position.x)
@@ -249,13 +261,13 @@ func _physics_process(delta: float) -> void:
 		bus.hazard(gap.kind, Vector2(x, gap.liquid_y))
 		return
 	_track_style(delta)
-	if _story:
-		var why := _story.step(delta)
+	if _job:
+		var why := _job.step(delta)
 		if why != "":
 			_fail(why)
 			return
-	if x > world.terrain.finish_x and _story:
-		var block := _story.finish_block()
+	if x > world.terrain.finish_x and _job:
+		var block := _job.finish_block()
 		if block == "missed":
 			_fail("missed")
 			return
@@ -264,18 +276,22 @@ func _physics_process(delta: float) -> void:
 				_finish_blocked = block
 				_hint(block)
 			x = world.terrain.finish_x - 1.0  # not over the line until the job's done
+	if not _final_call and world.terrain.finish_x - x < 810:
+		_final_call = true
+		_hint("COMET EXIT   BOOST ON BLUE")
 	if x > world.terrain.finish_x:
-		# Soaring past the finish in the top half of the screen = comet exit.
-		var screen_y := (get_viewport().get_canvas_transform() * c.global_position).y
-		_win("--comet" in _args or (bus.airborne and screen_y < get_viewport().get_visible_rect().size.y * 0.5))
+		var height := world.terrain.surface_y(world.terrain.finish_x) - c.global_position.y
+		if _bot:
+			print("GATE ", _code(), " height=", roundi(height), " fuel=", roundi(bus.fuel))
+		_win((bus.airborne and height >= Levels.COMET_HEIGHT) or (_bot and "--comet" in _args))
 		return
 	for cx in world.terrain.checkpoints:
 		if x > cx and cx > _cp_passed:
 			_reach_checkpoint(cx)
 	if _bot:
 		_bot_drive()
-		if _story:
-			var take := _story.bot_input()
+		if _job:
+			var take := _job.bot_input()
 			if not take.is_empty():
 				bus.ai_input = take
 		if clock > 240.0:
@@ -324,15 +340,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_fail_skip = true
 		return
 	if event.is_action_pressed("reset") and state != State.INTRO:
-		if _story and GameState.story.lives <= 0:
-			return  # out of lives: the only way is back to the depot
-		if _story and state == State.PLAY:
-			_spend_life_and_restart()
-			return
 		Transition.go("res://scenes/level.tscn", 0.15)
 	elif event.is_action_pressed("pause") and state == State.PLAY:
 		_toggle_pause()
-	elif event.is_action_pressed("zoom_in") or event.is_action_pressed("zoom_out"):
+	elif state == State.PLAY and (event.is_action_pressed("zoom_in") or event.is_action_pressed("zoom_out")):
 		var z := GameState.step_zoom(1 if event.is_action_pressed("zoom_in") else -1)
 		_hint("VIEW %d%%   ( - / = )" % roundi(100.0 / z))
 
@@ -367,12 +378,20 @@ func _track_style(delta: float) -> void:
 
 func _reach_checkpoint(cx: float) -> void:
 	_cp_passed = cx
+	if GameState.crew(3):
+		_repair()
+		for rider in bus.passengers.riders:
+			rider.bonks = maxi(0,rider.bonks-1)
+		_leaving.clear()
+		dash.crew_call(3,"PATCHED UP!")
 	GameState.checkpoint = {"level": _level_key(), "x": cx, "fuel": bus.fuel, "clock": clock,
 		"landings": landings.duplicate(), "cleared": cleared, "retries": _retries, "style": _style.duplicate(),
 		"flip_points": _flip_points, "perfect_streak": _perfect_streak, "streak_points": _streak_points,
-		"low_fuel": _low_fuel}
+		"bonus":bonus,"combo":combo,"flip_chain":flip_chain,"low_fuel": _low_fuel}
 	Audio.play("star", -4.0)
 	_let_off_leavers()
+	GameState.checkpoint.seats = bus.passengers.riders.map(func(r): return [r.aboard,r.bonks])
+	if _job: GameState.checkpoint.job = _job.checkpoint()
 	Fx.float_text(bus.chassis.global_position + Vector2(0, -60), "CHECKPOINT!", Color("#3cf0dc"), 16)
 	bus.passengers.driver_say(["HALFWAY THERE!", "KEEP IT TOGETHER!", "STILL IN ONE PIECE!"].pick_random())
 
@@ -381,16 +400,28 @@ func _on_landed(grade: String, _impact: float, _angle: float) -> void:
 	if state != State.PLAY:
 		return
 	landings.append(grade)
+	if grade == "hard":
+		combo = 0
+		GameState.damage = mini(7,GameState.damage+1)
+		bus.trim.wear = GameState.damage
+		bus.trim.queue_redraw()
+	else:
+		combo += 1
+		bonus += maxi(0,combo-1)*75
+		if GameState.crew(0) and grade == "perfect":
+			bonus += 300
+			dash.crew_call(0,"SMOOTH! +300")
+
 	_cash_flips(grade)
-	if _story:
-		_story.on_landed(grade)
+	if _job:
+		_job.on_landed(grade)
 	if grade == "perfect":
 		_perfect_streak += 1
 		if _perfect_streak >= 2:
-			var bonus := STREAK_POINTS * _perfect_streak
-			_streak_points += bonus
+			var streak_reward := STREAK_POINTS * _perfect_streak
+			_streak_points += streak_reward
 			bus.fuel = minf(bus.fuel_capacity, bus.fuel + bus.fuel_capacity * STREAK_FUEL)
-			Fx.float_text(bus.chassis.global_position + Vector2(0, -72), "x%d +%d" % [_perfect_streak, bonus],
+			Fx.float_text(bus.chassis.global_position + Vector2(0, -72), "x%d +%d" % [_perfect_streak, streak_reward],
 					Color("#ffcc26"), 8, false, 1.4)
 			Audio.play("star", -6.0, 1.0 + minf(_perfect_streak, 6) * 0.08)
 	else:
@@ -412,9 +443,9 @@ func _on_landed(grade: String, _impact: float, _angle: float) -> void:
 			_style.close += 1
 			Fx.float_text(bus.chassis.global_position + Vector2(0, -60), "CLOSE ONE!", Color("#ff9a2e"), 16)
 		cleared = now_cleared
-		_hud.gaps.text = "GAPS %d/%d" % [cleared, world.terrain.gaps.size()]
+		_hud.gaps.text = "GAP %d/%d" % [cleared, world.terrain.gaps.size()]
 		Audio.play("gap_cleared", -6.0)
-		if index == 0 and _hint_step < 4 and not _story:
+		if index == 0 and _hint_step < 4 and not _job:
 			_hint_step = 4
 			_hint("REACH THE FINISH")
 
@@ -424,8 +455,13 @@ func _cash_flips(grade: String) -> void:
 	var front: int = _jump_flips.front
 	var back: int = _jump_flips.back
 	_jump_flips = {"front": 0, "back": 0}
-	if _story:
-		_story.on_jump(front, back, _air_now)
+	flip_chain = flip_chain + 1 if front+back>0 else 0
+	if GameState.crew(2) and flip_chain>0:
+		var tip := 750*(front+back)*mini(3,flip_chain)
+		bonus += tip
+		dash.crew_call(2,"AGAIN! +%d"%tip)
+	if _job:
+		_job.on_jump(front, back, _air_now)
 	if front > 0:
 		_style.front = _style.get("front", 0) + front
 		var points := FRONT_FLIP_POINTS * front + (FRONT_FLIP_POINTS / 2 if grade == "perfect" else 0)
@@ -453,21 +489,22 @@ func _exit_tree() -> void:
 func help_topic() -> String:
 	if not is_instance_valid(bus) or bus.chassis == null:
 		return "basics"
-	if _story:
-		if _story.trailer and not _story.trailer.attached:
+	if express and express.visible: return "express"
+	if _job:
+		if _job.trailer and not _job.trailer.attached:
 			return "towing"
 		var x := bus.chassis.global_position.x
 		for st in world.terrain.stops:
 			if not st.done and x > st.x0 - 900.0 and x < st.x1 + 200.0:
 				return "stops"
 		if state == State.INTRO:
-			return "story"
+			return "jobs"
 	if bus.airborne:
 		return "air" if bus.fuel > 0.0 else "landing"
 	var next := world.terrain.gap_at(bus.chassis.global_position.x + 500.0)
 	if not next.is_empty():
 		return "rocket"
-	return "story" if _story else "basics"
+	return "jobs" if _job else "basics"
 
 
 ## Retrying: race a see-through replay of your best attempt this session.
@@ -483,11 +520,11 @@ func _spawn_ghost() -> void:
 
 ## Identifies this level (ghosts, checkpoints).
 func _level_key() -> String:
-	return "story:" + _story_id if _story_id != "" else str(index)
+	return str(index)
 
 
 func _code() -> String:
-	return "STORY" if _story_id != "" else Levels.code(index)
+	return Levels.code(index)
 
 
 func _on_birds(count: int) -> void:
@@ -509,13 +546,17 @@ func _chatter(delta: float, x: float) -> void:
 			continue
 		if not _warned_gaps.has(r.x0) and x > r.x0 - 260 and x < r.x0:
 			_warned_gaps[r.x0] = true
+			if GameState.crew(1):
+				bus.scout_warn()
+				dash.crew_call(1,"WOOF! RAMP!")
+				continue
 			if randf() < 0.6:
 				bus.passengers.exchange(["IS THAT A GAP?!", "UH... DRIVER?", "WE'RE NOT STOPPING?!",
 						"THE ROAD ENDS!"].pick_random(), bus.passengers.DRIVER_LINES.gap.pick_random())
 
 
 func _tutorial(x: float) -> void:
-	if index != 0 or _bot or _story:
+	if index != 0 or _bot or _job:
 		return
 	var ramp: Dictionary = world.terrain.ramps[0]
 	if _hint_step == 0 and x > ramp.x0 - 320:
@@ -539,10 +580,11 @@ func _drive_in() -> void:
 			_arrival = ""
 
 
-## Level end. Airborne and high on screen = COMET EXIT (cutscene, grade floor C,
+## Level end. Airborne and above the gate = COMET EXIT (cutscene, grade floor C,
 ## big bonus); otherwise the computer drives off-screen. Then freeze frame + report.
 func _win(comet := false) -> void:
 	state = State.WON
+	_hud.hint.hide()
 	bus.passengers.react("perfect")
 	bus.passengers.event("finish")
 	Audio.play("level_clear", -2.0)
@@ -550,19 +592,21 @@ func _win(comet := false) -> void:
 	_style.air = maxf(_style.air, _air_now)
 	_let_off_leavers()
 	var report := _finish_report(comet)
-	if _story:
-		_story.unload_all()
+	var prior := Fleet.unlocked(GameState.rank_points())
+	if not _bot and GameState.crew(3): _repair()
+	if _job: report.tips = _job.tips()
+	if _job and not comet:
+		_job.unload_all()
 	_overtime(report.overtime)
 	GameState.checkpoint = {}
-	if _story and not _bot:
-		_story_cleared(report)
 	var showcase := "--showcase" in _args  # bot plays the real ending, nothing is saved
 	if _bot and not showcase:  # the tester bot must never touch the player's save
 		_bot_done("WON", "grade=%s spd=%d tech=%d fuel=%d low=%d%% landings=%s time=%.1f par=%.0f%s" % [report.grade,
 				report.speed, report.technique, bus.fuel, _low_fuel * 100.0, landings, clock, report.par, " COMET" if comet else ""])
 		return
-	if not _bot and not _story:
+	if not _bot:
 		GameState.record(index, report.score, report.stars, report.grade)
+	report.unlocks = Fleet.unlocked(GameState.rank_points())-prior
 	if comet:
 		_start_comet()
 	else:
@@ -579,18 +623,18 @@ func _win(comet := false) -> void:
 
 func _finish_report(comet: bool) -> Dictionary:
 	var par := Grading.par_time(world.terrain.finish_x)
-	if _story:  # stopping for people and towing take time
-		par += 4.0 * world.terrain.stops.size() + (6.0 if _story.trailer else 0.0)
+	if _job:  # stopping for people and towing take time
+		par += 4.0 * world.terrain.stops.size() + (6.0 if _job.trailer else 0.0)
 	var speed := Grading.speed_stars(clock, par)
 	var tech := Grading.technique_stars(landings, _retries, _style)
-	var bonus := Grading.style_bonus(_style)
-	var grade := Grading.grade(speed, tech, bonus, comet, _retries)
-	var score := 0
+	var style_points := Grading.style_bonus(_style)
+	var grade := Grading.grade(speed, tech, style_points, comet, _retries)
+	var score := bonus
 	for g in landings:
 		score += POINTS.get(g, 0)
 	var overtime := int(bus.fuel * OVERTIME_PER_FUEL)
-	if _story:
-		score += _story.tips()
+	if _job:
+		score += _job.tips()
 	var full := bus.passengers.aboard_count() >= bus.passengers.seat_count()
 	score += overtime + maxi(0, int((par - clock) * 50)) + (FULL_BUS_POINTS if full else 0)
 	score += _flip_points + _streak_points + _style.close * 400 + int(_style.air * 100) + (2500 if comet else 0)
@@ -598,8 +642,8 @@ func _finish_report(comet: bool) -> Dictionary:
 		"code": _code(), "title": def.title, "time": clock, "par": par, "landings": landings.duplicate(),
 		"style": _style.duplicate(), "fuel_pct": int(bus.fuel / bus.fuel_capacity * 100), "retries": _retries,
 		"speed": speed, "technique": tech, "grade": grade, "score": score, "comet": comet,
-		"stars": int(round((speed + tech) / 2.0)), "last": index + 1 >= Levels.count(), "story": _story != null,
-		"overtime": overtime, "full_bus": full,
+		"stars": int(round((speed + tech) / 2.0)), "last": Levels.next_level(index) < 0, "job": _job != null,
+		"bonus":bonus, "overtime": overtime, "full_bus": full,
 		"riders": "%d/%d" % [bus.passengers.aboard_count(), bus.passengers.seat_count()],
 	}
 
@@ -607,14 +651,15 @@ func _finish_report(comet: bool) -> Dictionary:
 ## The bus keeps sailing like a comet: no gravity, climbing, heating up red-hot.
 func _start_comet() -> void:
 	_comet = true
-	if _story and _story.trailer:  # the trailer rides the comet too
-		for b in [_story.trailer.body, _story.trailer.wheel]:
+	if _job and _job.trailer:  # the trailer rides the comet too
+		for b in [_job.trailer.body, _job.trailer.wheel]:
 			b.gravity_scale = 0.0
 			b.collision_mask = 0
 	for b in [bus.chassis] + Array(bus.wheels):
 		b.gravity_scale = 0.0
 		b.collision_mask = 0
 	bus.ai_input = {"right": 0.0, "fire": false}
+	bus.rocket_firing = false  # Let the cinematic own the flames after the final burn.
 	bus._set_flames(true)
 	world.camera.zoom_override = 0.6 * GameState.view_zoom
 	Audio.music("music_comet", 0.2)
@@ -657,7 +702,6 @@ func _comet_step(delta: float) -> void:
 	var c := bus.chassis
 	c.linear_velocity = c.linear_velocity.lerp(Vector2(780, -260), 1.0 - exp(-1.5 * delta))
 	c.angular_velocity = angle_difference(c.rotation, c.linear_velocity.angle()) * 4.0
-	bus._animate_flames(delta)
 	if _speed_lines:
 		_speed_lines.queue_redraw()
 
@@ -689,7 +733,7 @@ func _freeze_and_report(report: Dictionary) -> void:
 	flash.color = Color(1, 1, 1, 0.8)
 	flash.size = Vector2(480, 270)
 	_hud.layer.add_child(flash)
-	var tw := create_tween()
+	var tw := flash.create_tween()
 	tw.tween_property(flash, "color:a", 0.0, 0.35)
 	tw.tween_callback(flash.queue_free)
 	Audio.play("stamp", -6.0)
@@ -702,14 +746,16 @@ func _fail(kind: String, reason := "") -> void:
 	if state != State.PLAY:
 		return
 	state = State.FAILED
+	_hud.hint.hide()
+	express.hide()
+	bus.controls_enabled = false
 	_fail_skip = false
-	if _story and not _bot:
-		GameState.story.lives -= 1
-		_hud_lives()
 	if _bot:
 		_bot_done("FAILED", "%s %s at x=%d fuel=%d low=%d%% landings=%s" % [kind, reason, bus.chassis.global_position.x, bus.fuel,
 				_low_fuel * 100.0, landings])
 		return
+	incident.impact()
+	world.camera.zoom_override = maxf(world.camera.zoom.x,0.91)
 	# Crimson impact flash + brief hit-stop slow-mo on wrecks so the break-apart pops.
 	var flash := ColorRect.new()
 	flash.color = Color(0.95, 0.12, 0.2, 0.48 if kind == "crash" else 0.3)
@@ -746,7 +792,7 @@ func _show_crash_screen(kind: String, reason: String) -> void:
 		cps.append(clampf(cx / finish_x, 0.0, 1.0))
 	var detail := _fail_detail(kind, reason)
 	var card := CrashScreen.new().setup({
-		"kind": kind,
+		"kind": kind, "photo":incident.photo, "bill": 99 + 125*GameState.damage + (7600 if kind == "crash" else 3600) + cleared*275,
 		"title": FAIL_TEXT.get(kind, "WRECKED"),
 		"detail": detail,
 		"progress": progress,
@@ -755,9 +801,6 @@ func _show_crash_screen(kind: String, reason: String) -> void:
 		"total_gaps": world.terrain.gaps.size(),
 		"time": clock,
 		"has_checkpoint": not GameState.checkpoint.is_empty(),
-		"story": _story != null,
-		"lives": GameState.story.get("lives", 0) if _story else 0,
-		"max_lives": Story.LIVES,
 	})
 	_end_panel = card
 	_hud.layer.add_child(card)
@@ -823,6 +866,9 @@ func _bot_drive() -> void:
 	if bus.airborne:
 		var err := wrapf(c.rotation - target_angle, -PI, PI)
 		right = -clampf(err * 2.0 + c.angular_velocity * 2.5, -1.0, 1.0)  # + = nose down
+	if "--launch" in _args and world.terrain.finish_x - p.x < 495:
+		fire = true
+		right = 0.0 if bus.airborne and not "--hold" in _args else 1.0
 	bus.ai_input = {"right": right, "fire": fire and not "--norocket" in _args}
 	if "--trace" in _args and Engine.get_physics_frames() % 6 == 0:
 		print("TRACE x=%d y=%d rot=%.1f tgt=%.1f spin=%.2f air=%s fire=%s right=%.2f v=(%d,%d)" % [p.x, p.y,
@@ -830,7 +876,7 @@ func _bot_drive() -> void:
 
 
 func _bot_done(result: String, detail: String) -> void:
-	if result == "FAILED" and not GameState.checkpoint.is_empty() and bot_retries < 2 and not _story:
+	if result == "FAILED" and not GameState.checkpoint.is_empty() and bot_retries < 2:
 		bot_retries += 1
 		print("BOT   %s retry %d from checkpoint (%s)" % [_code(), bot_retries, detail.get_slice(" ", 0)])
 		await get_tree().create_timer(0.3).timeout
@@ -849,13 +895,7 @@ func _bot_done(result: String, detail: String) -> void:
 	for a in _args:  # --botend=N stops a --botall batch before level N
 		if a.begins_with("--botend="):
 			bot_end = int(a.substr(9))
-	var legs := Story.ids()
-	if "--botstory" in _args and legs.find(_story_id) + 1 < legs.size():
-		GameState.story.at = legs[legs.find(_story_id) + 1]
-		await get_tree().create_timer(0.3).timeout
-		if not is_inside_tree(): return
-		get_tree().change_scene_to_file("res://scenes/level.tscn")
-	elif "--botall" in _args and index + 1 < bot_end:
+	if _skip_intro and index + 1 < bot_end:
 		GameState.current_level = index + 1
 		await get_tree().create_timer(0.3).timeout
 		if not is_inside_tree(): return
@@ -873,62 +913,45 @@ func _build_hud() -> void:
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(layer)
 	_hud.layer = layer
-	_label(layer, def.title if _story_id != "" else "%s %s" % [_code(), def.title], Vector2(8, 8), 8, Color("#ffcc26"), 2)
-	_hud.gaps = _label(layer, "GAPS 0/%d" % world.terrain.gaps.size(), Vector2(8, 20), 8, Color("#3cf0dc"), 2)
+	dash = Dashboard.new()
+	dash.level = self
+	dash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(dash)
+	_label(layer, def.title if def.title.length() > 13 else "%s %s" % [_code(), def.title], Vector2(9, 8), 8, Color("#ffcc26"), 2)
+	_hud.gaps = _label(layer, "GAP 0/%d" % world.terrain.gaps.size(), Vector2(8, 20), 8, Color("#3cf0dc"), 2)
 	_rush = Control.new()
 	_rush.size = Vector2(480, 270)
 	_rush.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_rush.draw.connect(_draw_rush)
 	layer.add_child(_rush)
 	var minimap := Minimap.new().setup(world, bus)
-	minimap.story = _story
+	minimap.job = _job
 	minimap.position = Vector2(156, 5)
 	layer.add_child(minimap)
 	_hud.riders = _label(layer, "", Vector2(8, 32), 8, Color("#ff9ad2"), 2)
-	_hud.time = _label(layer, "0.0", Vector2(0, 34), 8, Color.WHITE, 2)
+	_hud.time = _label(layer, "0.0", Vector2(17, 34), 8, Color.WHITE, 2)
 	_hud.time.size.x = 480
 	_hud.time.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_label(layer, "FUEL", Vector2(364, 10), 8, Color("#ffcc26"), 2)
-	var back := ColorRect.new()
-	back.color = Color(0.08, 0.04, 0.12, 0.85)
-	back.position = Vector2(399, 9)
-	back.size = Vector2(64, 10)
-	layer.add_child(back)
-	var fill := ColorRect.new()
-	fill.color = Color("#ff4aa8")
-	fill.position = Vector2(401, 11)
-	fill.size = Vector2(60, 6)
-	layer.add_child(fill)
-	_hud.fuel = fill
-	var frame := ReferenceRect.new()
-	frame.border_color = Color(1, 1, 1, 0.35)
-	frame.border_width = 1
-	frame.editor_only = false
-	frame.position = Vector2(398, 8)
-	frame.size = Vector2(66, 12)
-	layer.add_child(frame)
-	_hud.fuel_frame = frame
 	_hud.hint = _label(layer, "", Vector2(0, 238), 8, Color("#ffffff"), 2)
 	_hud.hint.size.x = 480
 	_hud.hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_label(layer, "R RETRY   ESC PAUSE   H HORN   F1 HELP", Vector2(0, 256), 8, Color(1, 1, 1, 0.45), 0).size.x = 480
 	layer.get_child(-1).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var keys: Label = layer.get_child(-1)  # controls reminder: fades once the run is under way
-	keys.create_tween().tween_property(keys, "modulate:a", 0.0, 1.5).set_delay(12.0)
+	keys.create_tween().tween_property(keys, "modulate:a", 0.0, 1.5).set_delay(5.0)
 
 
 func _update_riders() -> void:
 	var p := bus.passengers
-	_hud.riders.text = "RIDERS %d/%d" % [p.aboard_count(), p.seat_count()]
+	_hud.riders.text = "BUS %d/%d" % [p.aboard_count(), p.seat_count()]
 	if not _leaving.is_empty():
-		_hud.riders.text += "  (%d LEAVING)" % _leaving.size()
+		_hud.riders.modulate = Color("#ff6f68")
 
 
 ## Riders who've had enough bonks get off here and stomp away.
 func _let_off_leavers() -> void:
 	for r in _leaving:
 		if r.aboard:
-			_walked += 1
 			_walk_off(r, ["I'M WALKING!", "HMPH!", "NEVER AGAIN!", "MY NECK!"].pick_random())
 	_leaving.clear()
 	_update_riders()
@@ -963,10 +986,10 @@ func _walk_off(r: Dictionary, line: String) -> void:
 func _overtime(points: int) -> void:
 	if points <= 0 or _bot:
 		return
-	var l := _label(_hud.layer, "OVERTIME +0", Vector2(330, 22), 8, Color("#7dff6a"), 2)
+	var l := _label(_hud.layer, "OVERTIME +0", Vector2(330, 63), 8, Color("#7dff6a"), 2)
 	var tw := create_tween()
 	tw.tween_interval(0.6)
-	tw.tween_property(_hud.fuel, "size:x", 0.0, 1.2)
+	tw.tween_property(dash, "drain", 0.0, 1.2)
 	tw.parallel().tween_method(func(v: int):
 		l.text = "OVERTIME +%d" % v
 		if v % 9 == 0:
@@ -976,7 +999,9 @@ func _overtime(points: int) -> void:
 
 func _hint(text: String) -> void:
 	_hud.hint.text = text
-	var tw := create_tween()
+	if hint_tween: hint_tween.kill()
+	hint_tween = create_tween()
+	var tw := hint_tween
 	_hud.hint.modulate.a = 1.0
 	tw.tween_interval(4.0)
 	tw.tween_property(_hud.hint, "modulate:a", 0.0, 0.5)
@@ -1035,10 +1060,7 @@ func _toggle_pause() -> void:
 	var entries := [["resume", "RESUME"]]
 	if not GameState.checkpoint.is_empty():
 		entries.append(["retry", "RETRY CHECKPOINT"])
-	if _story:
-		entries.append_array([["restart", "RESTART LEG (-1 LIFE)"], ["quit_run", "END RUN"]])
-	else:
-		entries.append_array([["restart", "RESTART LEVEL"], ["menu", "LEVEL SELECT"]])
+	entries.append_array([["restart", "RESTART LEVEL"], ["menu", "LEVEL SELECT"]])
 	_pause_menu = MenuList.new().setup(entries, 8, 16)
 	_pause_menu.position = Vector2(240, 110)
 	_pause_panel.add_child(_pause_menu)
@@ -1052,41 +1074,26 @@ func _set_score(v: int, label: Label) -> void:
 
 
 func _on_menu_choice(id: String) -> void:
+	if id == "replay":
+		incident.play()
+		return
 	if id != "resume":
 		for m in get_tree().get_nodes_in_group("menus"):
 			m.active = false
 	match id:
 		"resume":
 			_toggle_pause()
-		"quit_run":  # leaving a story run ends it (no saves)
-			GameState.story = {}
-			GameState.story_mode = false
-			GameState.checkpoint = {}
-			Transition.go("res://scenes/main_menu.tscn")
 		"next":
-			GameState.current_level = index + 1
+			GameState.current_level = Levels.next_level(index)
 			Transition.go("res://scenes/level.tscn")
 		"retry":  # from the last checkpoint, if there is one
-			if _story and state == State.PLAY:
-				_spend_life_and_restart()
-				return
 			Transition.go("res://scenes/level.tscn", 0.15)
 		"restart":
 			GameState.checkpoint = {}
-			if _story and state == State.PLAY:
-				_spend_life_and_restart()
-				return
 			Transition.go("res://scenes/level.tscn", 0.15)
 		"menu":
 			GameState.checkpoint = {}
-			Transition.go("res://scenes/story_map.tscn" if _story else "res://scenes/level_select.tscn")
-		"story_next":
-			GameState.checkpoint = {}
-			Transition.go("res://scenes/story_map.tscn")
-		"give_up":
-			GameState.story.over = "dead"
-			GameState.checkpoint = {}
-			Transition.go("res://scenes/story_map.tscn")
+			Transition.go("res://scenes/level_select.tscn")
 
 
 func _label(parent: Node, text: String, pos: Vector2, size: int, color: Color, outline: int) -> Label:
@@ -1098,59 +1105,7 @@ func _label(parent: Node, text: String, pos: Vector2, size: int, color: Color, o
 	return l
 
 
-# --- Story ------------------------------------------------------------------------
-
-## Bailing out of a leg mid-run costs a life, like crashing would.
-func _spend_life_and_restart() -> void:
-	get_tree().paused = false
-	GameState.story.lives -= 1
-	if GameState.story.lives <= 0:
-		GameState.story.over = "dead"
-		Transition.go("res://scenes/story_map.tscn")
-	else:
-		Transition.go("res://scenes/level.tscn", 0.15)
-
-
-func _hud_lives() -> void:
-	if not _hud.has("hearts"):
-		var row := Control.new()
-		row.position = Vector2(364, 24)
-		row.size = Vector2(102, 10)
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.draw.connect(_draw_hud_hearts.bind(row))
-		_hud.layer.add_child(row)
-		_hud.hearts = row
-	_hud.hearts.queue_redraw()
-
-
-func _draw_hud_hearts(n: Control) -> void:
-	var lives: int = maxi(0, GameState.story.get("lives", 0))
-	for i in Story.LIVES:
-		var p := Vector2(i * 14, 0)
-		var c := Color("#ff4a6e") if i < lives else Color(1, 1, 1, 0.16)
-		n.draw_rect(Rect2(p + Vector2(1, 0), Vector2(3, 2)), c)
-		n.draw_rect(Rect2(p + Vector2(6, 0), Vector2(3, 2)), c)
-		n.draw_rect(Rect2(p + Vector2(0, 1), Vector2(10, 3)), c)
-		n.draw_rect(Rect2(p + Vector2(2, 4), Vector2(6, 2)), c)
-		n.draw_rect(Rect2(p + Vector2(4, 6), Vector2(2, 1)), c)
-		if i < lives:
-			n.draw_rect(Rect2(p + Vector2(2, 1), Vector2(1, 1)), Color(1, 1, 1, 0.7))
-
-
-## Bank a cleared leg into the run: score, riders who walked, a life for S grades.
-func _story_cleared(report: Dictionary) -> void:
-	var run: Dictionary = GameState.story
-	run.path.append(_story_id)
-	run.score += report.score
-	run.walked += _walked
-	run.lost_cargo += _story.lost_cargo
-	if report.grade in ["S", "SS"] and run.lives < Story.LIVES:
-		run.lives += 1
-		Fx.float_text(bus.chassis.global_position + Vector2(0, -90), "+1 LIFE", Color("#ff5a78"), 16)
-	var next: Array = def.next
-	if next.is_empty():
-		run.over = "won"
-	elif next.size() == 1:
-		run.at = next[0]
-	else:
-		run.at = ""  # a fork: the story map asks which way
+func _repair() -> void:
+	GameState.damage = 0
+	bus.trim.wear = 0
+	bus.trim.queue_redraw()

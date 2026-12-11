@@ -1,8 +1,8 @@
-# Ideas: Story mode and 2.5D
+# Early design notes for Route 99 and 2.5D
 
-Story mode now ships as **Route 99** (`scripts/game/story.gd`, `story_run.gd`). It's a cut-down
-version of the plan below: three worlds, seven legs, a roguelike run on 7 lives with no saves.
-The pitch and the challenge list stay here as the backlog. 2.5D is still on hold.
+This is the original proposal. The seven jobs now live in Arcade alongside the stunt stages.
+See `scripts/game/jobs.gd` for the routes and `scripts/game/job_run.gd` for their objectives.
+Stunt stages use a side view with projected chase and cab sections in `scripts/world/express.gd`.
 
 ---
 

@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## F1 (or ?) opens the field guide: a few illustrated pages on driving, jumping,
-## landing, flips and the Story jobs. It opens on the page that fits the moment,
+## landing, flips and Arcade jobs. It opens on the page that fits the moment,
 ## because the current scene can answer help_topic() (e.g. a loose trailer -> TOWING).
 ## The game pauses while it's open. Left/right flips pages; Esc or F1 closes it.
 
@@ -33,28 +33,39 @@ const PAGES := [
 		"HOLD A IN AIR: BACKFLIP (+750).",
 		"MUST LAND CLEANLY TO COUNT.",
 	]},
-	{"id": "stops", "title": "STORY: BUS STOPS", "lines": [
+	{"id": "stops", "title": "BUS STOPS", "lines": [
 		"1. BRAKE EARLY INTO THE YELLOW BOX.",
 		"2. BOTH WHEELS INSIDE BOX. HOLD SPACE.",
 		"3. WAIT FOR RING TO FILL AND DOORS TO OPEN.",
-		"4. SKIPPING A STOP FAILS THE LEG.",
+		"4. SKIPPING A STOP FAILS THE JOB.",
 	]},
-	{"id": "towing", "title": "STORY: TOWING", "lines": [
+	{"id": "towing", "title": "TOWING", "lines": [
 		"HARD LANDINGS SNAP THE HITCH.",
 		"REVERSE SLOWLY (A) INTO THE TONGUE TO RE-HOOK.",
 		"MUST FINISH WITH TRAILER ATTACHED.",
 	]},
-	{"id": "story", "title": "STORY RULES", "lines": [
-		"7 LIVES, NO SAVES.",
-		"CRASH, FALL, MISSED STOP, LOST CARGO OR RESTART: -1 LIFE.",
-		"S OR SS GRADE: +1 LIFE.",
-		"PASSENGER BONUS OBJECTIVES AWARD EXTRA SCORE.",
+	{"id":"jobs","title":"ARCADE JOBS","lines":[
+		"PINK ROWS ARE JOBS. CLEAR THE TASK BEFORE THE FINISH.",
+		"CARRY CARGO, SERVE STOPS OR OUTRUN THE MUDSLIDE.",
+		"OPTIONAL REQUESTS PAY TIPS. RETRIES ARE UNLIMITED.",
+		"V ON THE CRASH SCREEN REPLAYS THE WRECK."
+	]},
+	{"id":"express","title":"EXPRESS LANES","lines":[
+		"KEEP DRIVING WITH D. TAP Q OR E TO SHIFT ONE LANE.",
+		"AIM FOR GOLD RINGS. EACH PAYS 350 AND 12 FUEL.",
+		"V CYCLES CHASE, CAB AND SIDE VIEW. OPTIONS SETS YOUR DEFAULT.",
+		"THE SIDE VIEW RETURNS BEFORE THE NEXT JUMP."
+	]},
+	{"id":"garage","title":"GARAGE","lines":[
+		"EVERY ARCADE STAR RAISES YOUR RANK. PARTS UNLOCK AUTOMATICALLY.",
+		"W/S SELECT. A/D PREVIEW. ENTER EQUIPS. T TESTS YOUR SETUP.",
+		"PICK TWO CREW MEMBERS. FOX OPENS A SHORTCUT WITH THE HORN."
 	]},
 	{"id": "scoring", "title": "ARCADE + SCORING", "lines": [
 		"GRADE = SPEED (VS PAR) + TECHNIQUE (LANDINGS, FLIPS, AIR).",
 		"FULL BUS: +1500.  LEFTOVER FUEL: OVERTIME POINTS.",
 		"RETRY TO RACE YOUR GHOST.",
-		"FINISH HIGH IN AIR FOR COMET EXIT (+2500).",
+		"HOLD SHIFT UP THE FINAL BLUE RAMP. CLEAR THE COMET MARKER FOR +2500.",
 	]},
 ]
 
@@ -257,11 +268,15 @@ func _draw_art() -> void:
 			if k > 0.62:
 				a.draw_string(PixelFont.get_font(), Vector2(0, 30), "HOOKED!", HORIZONTAL_ALIGNMENT_CENTER, 124, 8, Color("#7dff6a"))
 			_key(Vector2(10, 10), "A", k < 0.62)
-		"story":
-			for i in 7:
-				var alive := i < 7 - int(t) % 8
-				_heart(Vector2(10 + i * 15, 40), Color("#ff5a78") if alive else Color(1, 1, 1, 0.15))
-			a.draw_string(PixelFont.get_font(), Vector2(0, 80), "7 LIVES", HORIZONTAL_ALIGNMENT_CENTER, 124, 8, INK)
+		"jobs","garage":
+			_bus(Vector2(58,60+sin(t*4)*3),0)
+			_key(Vector2(9,90),"T" if PAGES[_page].id=="garage" else "R",true)
+		"express":
+			for i in 3:
+				a.draw_arc(Vector2(27+i*35,42),12,0,TAU,16,YEL,2)
+			_bus(Vector2(60+sin(t*2)*35,70),0)
+			_key(Vector2(15,92),"Q",sin(t*2)<0)
+			_key(Vector2(92,92),"E",sin(t*2)>0)
 		"scoring":
 			var g: String = ["C", "B", "A", "S", "SS"][int(t) % 5]
 			a.draw_string(PixelFont.get_font(), Vector2(0, 70), g, HORIZONTAL_ALIGNMENT_CENTER, 124, 16, Grading.color(g))
@@ -285,11 +300,3 @@ func _key(at: Vector2, label: String, lit: bool) -> void:
 	_art.draw_rect(Rect2(at, Vector2(w, 14)), YEL if lit else Color(1, 1, 1, 0.2))
 	_art.draw_string(PixelFont.get_font(), at + Vector2(4, 11), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8,
 			Color("#1a0f29") if lit else INK)
-
-
-func _heart(at: Vector2, c: Color) -> void:
-	_art.draw_rect(Rect2(at + Vector2(1, 0), Vector2(4, 3)), c)
-	_art.draw_rect(Rect2(at + Vector2(7, 0), Vector2(4, 3)), c)
-	_art.draw_rect(Rect2(at + Vector2(0, 2), Vector2(12, 4)), c)
-	_art.draw_rect(Rect2(at + Vector2(2, 6), Vector2(8, 2)), c)
-	_art.draw_rect(Rect2(at + Vector2(4, 8), Vector2(4, 2)), c)

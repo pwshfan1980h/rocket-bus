@@ -600,7 +600,9 @@ func _draw() -> void:
 		if absf(flip) < 0.2:  # edge-on: just a sliver
 			draw_line(l.p - fwd, l.p + fwd, c, 1.0)
 		else:
-			draw_colored_polygon(PackedVector2Array([l.p - fwd, l.p + side, l.p + fwd, l.p - side]), c)
+			draw_set_transform(l.p)
+			draw_colored_polygon(PackedVector2Array([-fwd, side, fwd, -side]), c)
+			draw_set_transform(Vector2.ZERO)
 	for f in _flakes:
 		if f.kind == "ash":
 			draw_rect(Rect2(_cam + f.p, Vector2(1, 1)), Color(0.55, 0.5, 0.5, 0.8))

@@ -3,14 +3,14 @@ extends Camera2D
 ## speeds up or climbs, eases back in as it slows. Shakes on Fx.shake().
 
 const ZOOM_NEAR := 0.9  ## parked / crawling (a little wide by default for visibility)
-const ZOOM_FAR := 0.55  ## flat out, high in the air
+const ZOOM_FAR := 0.62  ## flat out, high in the air
 
 var target: Node2D
 var terrain: Terrain  ## optional: lets height above the road widen the view
 var dynamic_zoom := true
 ## Cinematic override (e.g. the finish pull-back). NAN = automatic.
 var zoom_override := NAN
-const LEAD_MAX := 150.0  ## how far ahead (px) the view slides at full speed
+const LEAD_MAX := 185.0  ## how far ahead (px) the view slides at full speed
 var _shake := 0.0
 var _zoom := 1.0
 var _lead := 0.0  ## slow horizontal lead in the direction of travel
@@ -34,7 +34,7 @@ func _process(delta: float) -> void:
 		var want_lead := 0.0
 		if target is RigidBody2D:
 			want_lead = clampf((target as RigidBody2D).linear_velocity.x / 420.0, -0.4, 1.0) * LEAD_MAX
-		_lead = lerpf(_lead, want_lead, 1.0 - exp(-0.8 * delta))
+		_lead = lerpf(_lead, want_lead, 1.0 - exp(-1.6 * delta))
 		global_position = global_position.lerp(_goal(), 1.0 - exp(-5.0 * delta))
 	var want := _target_zoom()
 	# Pull out briskly when things get fast, drift back in slowly so it never feels twitchy.
@@ -60,7 +60,10 @@ func _target_zoom() -> float:
 		else:
 			height_t = clampf((ground - body.global_position.y - 40.0) / 160.0, 0.0, 1.0)
 	var t := clampf(speed_t * 0.75 + height_t * 0.5, 0.0, 1.0)
-	return lerpf(ZOOM_NEAR, ZOOM_FAR, ease(t, 0.8)) * GameState.view_zoom
+	var framing := lerpf(ZOOM_NEAR, ZOOM_FAR, ease(t, 0.8))
+	if terrain and height_t > 0.5:
+		framing -= minf(0.14, absf(body.linear_velocity.y)/2800.0)
+	return framing * GameState.view_zoom
 
 
 func _goal() -> Vector2:

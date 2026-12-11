@@ -17,7 +17,7 @@ const GAP_COLORS := {
 var terrain: Terrain
 var world: World
 var bus: Bus
-var story: StoryRun  ## optional: stops, trailer and mudslide on story legs
+var job: JobRun  ## optional: stops, trailer and mudslide on delivery jobs
 var _time := 0.0
 
 
@@ -105,13 +105,13 @@ func _draw() -> void:
 		draw_rect(Rect2(p.x - 3, p.y - 8, 7, 2), Color("#3a7af0"))  # the shelter roof
 		draw_rect(Rect2(p.x - 3, p.y - 6, 1, 5), Color("#9a9aa8"))
 		draw_rect(Rect2(p.x + 3, p.y - 6, 1, 5), Color("#9a9aa8"))
-	if story and story.chase and story.chase.running and story.chase.front > x0:  # the mudslide
-		var fx: float = minf(story.chase.front, x0 + span)
+	if job and job.chase and job.chase.running and job.chase.front > x0:  # the mudslide
+		var fx: float = minf(job.chase.front, x0 + span)
 		draw_rect(Rect2(0, 0, (fx - x0) * sx, H), Color(0.45, 0.28, 0.12, 0.55))
 		draw_rect(Rect2((fx - x0) * sx - 1, 0, 2, H), Color("#8a5a2a"))
-	if story and story.trailer and not story.trailer.attached and not story.trailer.lost \
-			and is_instance_valid(story.trailer.body):  # a dropped trailer: go back for it
-		var tp: Vector2 = to_screen.call(story.trailer.body.global_position.x, story.trailer.body.global_position.y + 20)
+	if job and job.trailer and not job.trailer.attached and not job.trailer.lost \
+			and is_instance_valid(job.trailer.body):  # a dropped trailer: go back for it
+		var tp: Vector2 = to_screen.call(job.trailer.body.global_position.x, job.trailer.body.global_position.y + 20)
 		var c := Color("#ff9a2e") if fmod(_time, 0.5) < 0.25 else Color.WHITE
 		draw_rect(Rect2(tp.x - 2, tp.y - 3, 4, 3), c)
 	for r in terrain.ramps:  # ramp lips as bright ticks

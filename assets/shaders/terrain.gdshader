@@ -78,18 +78,41 @@ vec4 stone(vec2 q, vec2 r, vec3 base) {
 void fragment() {
 	vec2 p = floor(world);
 	float depth = has_surf ? p.y - floor(road_y(p.x + 0.5)) : p.y - depth_start + 60.0;
-	// Strata: mostly parallel to the road, a little level with the world, wobbling.
-	float wob = hash(floor(p.x / 7.0)) * 3.0 + sin(p.x * 0.045) * 4.0;
-	float sy = depth * 0.7 + p.y * 0.3;
-	float b = floor((sy + wob) / band);
-	int idx = int(mod(b, 4.0));
+	// Offset, bevelled ledges break up the repeating strata. The cut faces
+	// tilt with the local geology while the topsoil follows the road.
+	float wob = floor(sin(p.x * 0.032) * 3.0 + sin(p.x * 0.013) * 6.0);
+	float sy = depth * 0.73 + p.y * 0.27 + wob;
+	float course = floor(sy / (band * 1.8));
+	float width = 32.0 + floor(hash(course) * 28.0);
+	float row = mod(sy, band * 1.8);
+	float offset = p.x + floor(hash(course + 7.0) * 60.0) + floor(row * 0.3);
+	float block = floor(offset / width);
+	float seam = mod(offset, width);
+	float noise = hash2(vec2(block, course));
+	int idx = int(floor(noise * 4.0));
 	vec4 col = idx == 0 ? c0 : idx == 1 ? c1 : idx == 2 ? c2 : c3;
-	if (mod(sy + wob, band) < 1.0) col.rgb *= 0.88;  // a darker seam on each layer
 	float s = hash2(p);
-	if (s > 0.965) {
-		col.rgb *= 0.78;
-	} else if (s < 0.015) {
-		col.rgb *= 1.15;
+	float edge = row + floor(hash(floor(p.x / 5.0)) * 2.0);
+	if (soil == 1 || soil == 2) {
+		// Sandy shelves and pockets of clay.
+		col = mix(col, c1, 0.24);
+		col.rgb *= edge < 3.0 ? 1.24 : edge > 16.0 ? 0.77 : 1.0;
+		if (edge > 9.0 && edge < 11.0 && noise > 0.45) col.rgb *= 0.8;
+		if (seam < 1.0 && edge > 12.0) col.rgb *= 0.67;
+	} else {
+		// Glacial blocks, broken basalt and angular rock planes.
+		float bevel = min(seam, width - seam);
+		if (edge < 2.0 || seam < 2.0) col.rgb *= 1.33;
+		if (edge > 15.0 || seam > width - 3.0) col.rgb *= 0.65;
+		if (bevel < 1.0 || min(row, band * 1.8 - row) + bevel < 4.0) col.rgb *= 0.48;
+		if (seam + row * 1.45 < width * 0.73) col.rgb *= 1.1;
+		if (soil == 3 && seam < 4.0) col.rgb = mix(col.rgb, accent.rgb, 0.45);
+	}
+	if (s > 0.965) col.rgb *= 0.78;
+	if (s < 0.015) col.rgb *= 1.15;
+	// Grass and exposed roots cling to the top of the rainforest banks.
+	if (soil == 2 && depth < 16.0 + floor(9.0 * hash(floor(p.x / 5.0)))) {
+		col.rgb = mix(vec3(0.10, 0.28, 0.20), vec3(0.50, 0.76, 0.22), s);
 	}
 
 	// --- buried things, in cells laid along the road (x, depth) ---------------
@@ -151,7 +174,7 @@ void fragment() {
 		}
 	}
 	// Volcano: glowing magma cracks (a cell-edge network) deeper down, breathing.
-	if (soil == 4 && depth > 64.0) {
+	if (soil == 4 && depth > 23.0) {
 		vec2 sc = vec2(19.0, 14.0);
 		vec2 g = cp / sc;
 		vec2 gi = floor(g);
@@ -169,7 +192,7 @@ void fragment() {
 		// Only some seams run hot; which ones changes every few cells.
 		bool hot = hash2(floor(g / 3.0) + 2.0) > 0.5 && hash2(floor(cp / 4.0) + 9.0) > 0.3;
 		float pulse = 0.6 + 0.4 * sin(TIME * 1.6 + hash2(gi) * 6.0 + p.x * 0.01);
-		float heat = clamp((depth - 64.0) / 160.0, 0.0, 1.0);
+		float heat = clamp((depth - 23.0) / 70.0, 0.0, 1.0);
 		if (hot && edge < 0.9 && heat > 0.15) {
 			col.rgb = mix(col.rgb, accent.rgb * (1.0 + 0.5 * pulse), 0.35 + 0.65 * heat);
 		} else if (hot && edge < 2.2 && bayer4(cp) < 0.4 * heat * pulse) {
@@ -188,9 +211,9 @@ void fragment() {
 		if (cd >= 0.0 && cd < 1.0 && mod(cp.x, 6.0) < 4.0) col.rgb = vec3(0.14, 0.12, 0.18);
 	}
 	// Fall into darkness with depth: flat steps with dithered edges (crisp pixels).
-	float dk = clamp((depth - 30.0) / 240.0, 0.0, 1.0) * darkness;
+	float dk = clamp((depth - 20.0) / 156.0, 0.0, 1.0) * darkness;
 	float lv = clamp(floor(dk * 4.0 + (bayer4(floor(p / 2.0)) - 0.5) * 0.9), 0.0, 4.0) / 4.0;
-	if (!(soil == 4 && col.r > col.b * 2.5 && col.r > 0.7)) col.rgb *= 1.0 - lv * 0.66;  // magma stays lit
+	if (!(soil == 4 && col.r > col.b * 2.5 && col.r > 0.7)) col.rgb = mix(col.rgb, vec3(0.065, 0.025, 0.13), lv * 0.87);  // magma stays lit
 	// Contact shadow right under the road band.
 	if (depth < 30.0 && bayer4(floor(p / 2.0)) < (30.0 - depth) / 22.0 * 0.55) col.rgb *= 0.8;
 	COLOR = col;

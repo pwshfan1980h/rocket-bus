@@ -52,7 +52,7 @@ func build(into: Node, at: Vector2, rot: float, vel: Vector2, row: int, shirt: C
 	# A violent enough ejection can rip something off before it even lands.
 	if Gore.enabled() and vel.length() > 380.0 and randf() < 0.45:
 		torso.get_tree().create_timer(randf_range(0.05, 0.25)).timeout.connect(
-				func(): if is_instance_valid(torso): _tear(_joints.keys().pick_random()))
+				func(): if is_instance_valid(torso) and not _joints.is_empty(): _tear(_joints.keys().pick_random()))
 
 
 func _part(into: Node, pos: Vector2, rot: float, size: Vector2, color: Color, mass: float,
@@ -60,7 +60,7 @@ func _part(into: Node, pos: Vector2, rot: float, size: Vector2, color: Color, ma
 	var b := RigidBody2D.new()
 	b.collision_layer = 8
 	b.collision_mask = 1
-	b.mass = mass
+	b.mass = mass * 50.0  # Keep pin constraints stable at the impact slow-motion timestep.
 	b.position = pos
 	b.rotation = rot
 	b.contact_monitor = true

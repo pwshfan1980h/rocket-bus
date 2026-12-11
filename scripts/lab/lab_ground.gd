@@ -50,8 +50,12 @@ func _draw() -> void:
 	draw_rect(Rect2(LEFT, 13, w, 1), CURB_D)
 	draw_rect(Rect2(LEFT, 0, w, 10), ASPHALT)
 	draw_rect(Rect2(LEFT, 0, w, 1), ASPHALT_EDGE)
+	draw_rect(Rect2(LEFT, -14, w, 14), ASPHALT)
+	for dy in [-11, -4]:
+		draw_rect(Rect2(LEFT, dy, w, 2), Color("#272333"))
+	draw_rect(Rect2(LEFT, -14, w, 1), CURB)
 	for x in range(int(LEFT), int(RIGHT), 22):
-		draw_rect(Rect2(x, 4, 12, 2), LANE)
+		draw_rect(Rect2(x, -7, 12, 2), LANE)
 	for x in [LEFT - 20, RIGHT]:  # end barriers
 		draw_rect(Rect2(x, -300, 20, 300), CURB_D)
 		for y in range(-300, 0, 12):
@@ -65,6 +69,8 @@ func _draw() -> void:
 		var t := i / 16.0
 		var top := a.lerp(b, t)
 		draw_line(top, Vector2(top.x, 0), PLANK_D.darkened(0.3), 1.0)
+	draw_colored_polygon(PackedVector2Array([a, b, b + Terrain.FAR_EDGE, a + Terrain.FAR_EDGE]), ASPHALT)
+	draw_line(a + Terrain.FAR_EDGE, b + Terrain.FAR_EDGE, HAZARD, 2)
 	draw_line(a, b, PLANK, 3.0)
 	for i in range(0, 16, 2):
 		var p0 := a.lerp(b, i / 16.0)

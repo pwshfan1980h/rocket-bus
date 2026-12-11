@@ -2,7 +2,7 @@ class_name CrashScreen
 extends Control
 ## Polished failure / crash overlay: crimson vignette, animated hazard-stripe card,
 ## cause icon + telemetry badge, animated course progress strip with crash X marker,
-## shattering pixel hearts in Story mode, and snappy retry controls.
+## a souvenir snapshot, insurance bill, replay and retry controls.
 
 signal chosen(id: String)
 
@@ -17,7 +17,6 @@ const INK := Color("#140a1e")
 var data: Dictionary = {}
 var _time := 0.0
 var _progress_anim := 0.0
-var _heart_break := 0.0  # 0..1 animation for the newly-lost Story heart
 var _card_root: Control
 var _art: Control
 var _menu: MenuList
@@ -39,6 +38,7 @@ func _ready() -> void:
 
 	_card_root = Control.new()
 	_card_root.size = size
+	_card_root.position.x = 68
 	_card_root.pivot_offset = Vector2(240, 135)
 	_card_root.scale = Vector2(0.88, 0.88)
 	_card_root.modulate.a = 0.0
@@ -50,11 +50,7 @@ func _ready() -> void:
 	_art.draw.connect(_draw_card)
 	_card_root.add_child(_art)
 
-	var story: bool = data.get("story", false)
-	var lives: int = data.get("lives", 0)
 	var title_text: String = data.get("title", "WRECKED")
-	if story and lives <= 0:
-		title_text = "GAME OVER"
 
 	var title := _text(_card_root, title_text, Vector2(CARD_RECT.position.x, CARD_RECT.position.y + 6),
 			16, Color.WHITE, CARD_RECT.size.x, HORIZONTAL_ALIGNMENT_CENTER, 4)
@@ -83,36 +79,23 @@ func _ready() -> void:
 
 	var entries := []
 	var has_cp: bool = data.get("has_checkpoint", false)
-	if story:
-		if lives > 0:
-			entries.append(["retry", "RETRY CHECKPOINT" if has_cp else "TRY AGAIN"])
-			if has_cp:
-				entries.append(["restart", "RESTART LEG"])
-			entries.append(["give_up", "END RUN"])
-		else:
-			entries.append(["give_up", "CONTINUE"])
-	else:
-		entries.append(["retry", "RETRY CHECKPOINT" if has_cp else "TRY AGAIN"])
-		if has_cp:
-			entries.append(["restart", "RESTART LEVEL"])
-		entries.append(["menu", "LEVEL SELECT"])
-
-	var spacing := 16 if entries.size() <= 2 else 14
-	var menu_y := CARD_RECT.position.y + (126 if story else (126 if entries.size() <= 2 else 118))
-	if entries.size() == 1:
-		menu_y += 10
+	entries.append(["retry", "RETRY CHECKPOINT" if has_cp else "TRY AGAIN"])
+	if has_cp:
+		entries.append(["restart", "RESTART LEVEL"])
+	entries.append(["menu", "LEVEL SELECT"])
+	entries.append(["replay","V  INSTANT REPLAY"])
+	var spacing := 13
+	var menu_y := CARD_RECT.position.y + 112
 	_menu = MenuList.new().setup(entries, 8, spacing)
 	_menu.position = Vector2(240, menu_y)
 	_card_root.add_child(_menu)
 	_menu.chosen.connect(func(id): chosen.emit(id))
 
-	var hint_text := "ENTER CONTINUE" if (story and lives <= 0) else "R RETRY   ESC MENU"
-	if story and lives > 0:
-		hint_text = "R RETRY   UP/DOWN SELECT"
+	var hint_text := "R RETRY   ESC MENU"
 	_text(_card_root, hint_text, Vector2(CARD_RECT.position.x, CARD_RECT.end.y - 14),
 			8, Color(1, 1, 1, 0.4), CARD_RECT.size.x, HORIZONTAL_ALIGNMENT_CENTER, 0)
 
-	# Choreographed entrance: card pops, title slams, progress bar fills, Story heart breaks.
+	# Choreographed entrance: card pops, title slams, progress bar fills.
 	var tw := create_tween().set_ignore_time_scale()
 	tw.tween_property(_card_root, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(_card_root, "modulate:a", 1.0, 0.14)
@@ -120,8 +103,6 @@ func _ready() -> void:
 	tw.tween_callback(func(): Fx.shake(3.0))
 	var target_p := clampf(float(data.get("progress", 0.0)), 0.0, 1.0)
 	tw.tween_method(func(v: float): _progress_anim = v, 0.0, target_p, 0.36).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	if story:
-		tw.tween_method(func(v: float): _heart_break = v, 0.0, 1.0, 0.5)
 
 
 func _process(delta: float) -> void:
@@ -132,14 +113,15 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or _menu == null or not _menu.active:
 		return
-	var story: bool = data.get("story", false)
-	var lives: int = data.get("lives", 0)
-	if event.is_action_pressed("reset") and (not story or lives > 0):
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_V:
+		chosen.emit("replay")
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("reset"):
 		_menu.active = false
 		Audio.play("ui_select", -4.0)
 		chosen.emit("retry")
 		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed("pause") and not story:
+	elif event.is_action_pressed("pause"):
 		_menu.active = false
 		Audio.play("ui_back", -6.0)
 		chosen.emit("menu")
@@ -160,6 +142,17 @@ func _draw_vignette(n: Control) -> void:
 
 
 func _draw_card() -> void:
+	_art.draw_set_transform(Vector2(-63,78),-0.07)
+	_art.draw_rect(Rect2(3,3,134,116),Color("#100b1c"))
+	_art.draw_rect(Rect2(0,0,134,116),Color("#fff0ce"))
+	if data.get("photo"):
+		_art.draw_texture_rect_region(data.photo,Rect2(5,5,124,76),Rect2(40,48,334,204))
+	else:
+		_art.draw_rect(Rect2(5,5,124,76),INK)
+		_art.draw_string(PixelFont.get_font(),Vector2(15,44),"ROUTE 99",HORIZONTAL_ALIGNMENT_LEFT,-1,8,GOLD)
+	_art.draw_string(PixelFont.get_font(),Vector2(8,96),"INSURANCE BILL",HORIZONTAL_ALIGNMENT_LEFT,-1,8,INK)
+	_art.draw_string(PixelFont.get_font(),Vector2(8,109),"$%d"%data.bill,HORIZONTAL_ALIGNMENT_LEFT,-1,8,Color("#bc2342"))
+	_art.draw_set_transform(Vector2.ZERO)
 	var r := CARD_RECT
 	# Drop shadow + dark fill.
 	_art.draw_rect(Rect2(r.position + Vector2(4, 4), r.size), Color(0.03, 0.01, 0.06, 0.72))
@@ -207,12 +200,9 @@ func _draw_card() -> void:
 	_draw_progress_bar(Rect2(r.position.x + 24, r.position.y + 66, r.size.x - 48, 8))
 
 	# Divider above menu.
-	var div_y := r.position.y + (116 if data.get("story", false) else 102)
+	var div_y := r.position.y + 102
 	_art.draw_rect(Rect2(r.position.x + 20, div_y, r.size.x - 40, 1), Color(1, 1, 1, 0.12))
 
-	# Story hearts row (7 pixel hearts, lost heart cracks & fades).
-	if data.get("story", false):
-		_draw_hearts(Vector2(r.position.x + r.size.x * 0.5, r.position.y + 101))
 
 
 func _draw_progress_bar(bar: Rect2) -> void:
@@ -254,40 +244,6 @@ func _draw_progress_bar(bar: Rect2) -> void:
 	for d in range(-3, 4):
 		_art.draw_rect(Rect2(roundf(mx + d), roundf(my + d), 1, 1), xc)
 		_art.draw_rect(Rect2(roundf(mx + d), roundf(my - d), 1, 1), xc)
-
-
-func _draw_hearts(center: Vector2) -> void:
-	var max_lives: int = data.get("max_lives", Story.LIVES)
-	var lives: int = maxi(0, data.get("lives", 0))
-	var step := 18.0
-	var start_x := center.x - (max_lives - 1) * step * 0.5 - 6.0
-	for i in max_lives:
-		var pos := Vector2(start_x + i * step, center.y - 5.0)
-		if i < lives:
-			_heart(pos, RED_SOFT, true)
-		elif i == lives:
-			# Just-lost heart: shakes, flashes white, then fades to empty socket.
-			var shake := Vector2(sin(_heart_break * 45.0) * 2.5 * (1.0 - _heart_break),
-					cos(_heart_break * 33.0) * 1.5 * (1.0 - _heart_break))
-			_heart(pos, Color(1, 1, 1, 0.14), false)
-			var alpha := 1.0 - clampf((_heart_break - 0.35) / 0.65, 0.0, 1.0)
-			if alpha > 0.02:
-				var col := Color.WHITE.lerp(RED, clampf(_heart_break * 2.0, 0.0, 1.0))
-				col.a = alpha
-				_heart(pos + shake + Vector2(0, _heart_break * 6.0), col, false)
-		else:
-			_heart(pos, Color(1, 1, 1, 0.14), false)
-
-
-func _heart(at: Vector2, c: Color, shine: bool) -> void:
-	var p := at.round()
-	_art.draw_rect(Rect2(p + Vector2(1, 0), Vector2(4, 3)), c)
-	_art.draw_rect(Rect2(p + Vector2(7, 0), Vector2(4, 3)), c)
-	_art.draw_rect(Rect2(p + Vector2(0, 2), Vector2(12, 4)), c)
-	_art.draw_rect(Rect2(p + Vector2(2, 6), Vector2(8, 2)), c)
-	_art.draw_rect(Rect2(p + Vector2(4, 8), Vector2(4, 2)), c)
-	if shine:
-		_art.draw_rect(Rect2(p + Vector2(2, 1), Vector2(2, 1)), Color(1, 1, 1, 0.75))
 
 
 func _draw_cause_icon(center: Vector2, kind: String) -> void:

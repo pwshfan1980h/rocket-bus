@@ -4,7 +4,7 @@ extends Area2D
 
 signal collected
 
-const AMOUNT := 30.0
+const AMOUNT := 48.0
 
 var _time := 0.0
 var _taken := false
@@ -16,7 +16,7 @@ func _ready() -> void:
 	monitoring = true
 	var shape := CollisionShape2D.new()
 	var circle := CircleShape2D.new()
-	circle.radius = 14
+	circle.radius = 22
 	shape.shape = circle
 	add_child(shape)
 	var light := PointLight2D.new()

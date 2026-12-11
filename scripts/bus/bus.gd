@@ -46,7 +46,7 @@ const SHELL := [  # drawn over the passengers
 	["roof_r", preload("res://assets/sprites/bus_roof_r.png"), Rect2(0, 12, 40, 3), 0.08],
 	["roof_f", preload("res://assets/sprites/bus_roof_f.png"), Rect2(40, 12, 40, 3), 0.08],
 	["rack", preload("res://assets/sprites/bus_rack.png"), Rect2(3, 2, 75, 10), 0.25],
-	["sign", preload("res://assets/sprites/bus_sign.png"), Rect2(26, 1, 28, 7), 0.05],
+	["sign", preload("res://assets/sprites/route_99.svg"), Rect2(26, 1, 28, 7), 0.05],
 ]
 # Window rects (body px) the glass shatters from.
 const WINDOWS: Array[Rect2] = [
@@ -100,6 +100,9 @@ const LAYER_DEBRIS := 4
 @export var crash_angle := 34.0
 @export var body_crash_speed := 340.0
 
+var kit: Array = GameState.kit.duplicate()
+var trim: CoachTrim
+var _haze: ColorRect
 var chassis: RigidBody2D
 var wheels: Array[RigidBody2D] = []
 var passengers: BusPassengers
@@ -171,6 +174,18 @@ func setup(pos: Vector2, rot := 0.0, vel := Vector2.ZERO, spin := 0.0) -> Bus:
 
 
 func _ready() -> void:
+	if kit[2] == 1: fuel_burn_rate *= 0.85
+	if kit[2] == 2: rocket_thrust *= 1.1
+	if kit[3] == 1:
+		spring_damping *= 1.25
+		hard_impact *= 1.12
+		hard_angle += 3
+	elif kit[3] == 2:
+		spring_stiffness *= 1.1
+		air_torque *= 1.15
+	if kit[4] == 2:
+		brake_decel *= 1.2
+		drive_torque *= 1.1
 	_gravity = ProjectSettings.get_setting("physics/2d/default_gravity")
 	fuel = fuel_capacity
 	_build_chassis()
@@ -236,11 +251,24 @@ func _build_skin() -> void:
 	passengers = BusPassengers.new()
 	skin.add_child(passengers)
 	_glass = _sprite(TEX_GLASS, CANVAS_ORIGIN)
+	var glass_material := ShaderMaterial.new()
+	glass_material.shader = preload("res://assets/shaders/coach_glass.gdshader")
+	_glass.material = glass_material
 	skin.add_child(_glass)
+	var paint := ShaderMaterial.new()
+	paint.shader = preload("res://assets/shaders/custom_paint.gdshader")
+	paint.set_shader_parameter("enamel", Fleet.COLORS[kit[1]])
+	paint.set_shader_parameter("side_panels", true)
 	for piece in SHELL:
 		var s := _sprite(piece[1], CANVAS_ORIGIN)
 		skin.add_child(s)
 		_shell[piece[0]] = s
+		if piece[0] not in ["sign", "rack"]:
+			s.material = paint
+	trim = CoachTrim.new()
+	trim.kit = kit
+	trim.wear = GameState.damage
+	skin.add_child(trim)
 	_rocket_sprite = _sprite(TEX_ROCKET, ROCKET_POS)
 	skin.add_child(_rocket_sprite)
 	_dog = _sprite(TEX_DOG, DOG_POS)
@@ -252,10 +280,20 @@ func _build_skin() -> void:
 	# when the rocket tears off.
 	_rocket_fx = Node2D.new()
 	skin.add_child(_rocket_fx)
+	_haze = ColorRect.new()
+	_haze.position = Vector2(-146,-7)
+	_haze.size = Vector2(80,36)
+	_haze.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var distortion := ShaderMaterial.new()
+	distortion.shader = preload("res://assets/shaders/jet_haze.gdshader")
+	_haze.material = distortion
+	_haze.hide()
+	_rocket_fx.add_child(_haze)
 	for n in NOZZLES:
 		var f := Sprite2D.new()
 		f.texture = TEX_FLAME
 		f.hframes = 3
+		if kit[2] != 0: f.modulate = Fleet.JETS[kit[2]].lightened(0.3)
 		f.position = n + Vector2(-8 * FLAME_SCALE, 0)
 		f.scale = Vector2(FLAME_SCALE, FLAME_SCALE)
 		f.visible = false
@@ -280,6 +318,9 @@ func _build_skin() -> void:
 		[0.0, Color(1, 1, 0.85)], [0.2, Color(1, 0.8, 0.3)], [0.45, Color(1, 0.35, 0.15)],
 		[0.7, Color(0.45, 0.35, 0.5, 0.7)], [1.0, Color(0.3, 0.25, 0.35, 0)],
 	])
+	if kit[2] != 0:
+		_exhaust.color_ramp.set_color(1, Fleet.JETS[kit[2]].lightened(0.35))
+		_exhaust.color_ramp.set_color(2, Fleet.JETS[kit[2]])
 	_rocket_fx.add_child(_exhaust)
 	# A lingering smoke trail behind the boosters.
 	_smoke = CPUParticles2D.new()
@@ -306,11 +347,14 @@ func _build_skin() -> void:
 	])
 	_rocket_fx.add_child(_smoke)
 	_rocket_light = _light(TEX_RADIAL, Vector2(-86, 11), Color(1, 0.55, 0.2), 1.8, 2.6)
+	_rocket_light.color = Fleet.JETS[kit[2]]
 	_rocket_light.enabled = false
 	_rocket_fx.add_child(_rocket_light)
 
 
 func _build_wheels() -> void:
+	var chrome := ShaderMaterial.new()
+	chrome.shader = preload("res://assets/shaders/wheel_finish.gdshader")
 	for x in WHEEL_X:
 		var w := RigidBody2D.new()
 		w.name = "Wheel"
@@ -330,6 +374,15 @@ func _build_wheels() -> void:
 		w.add_child(shape)
 		var s := Sprite2D.new()
 		s.texture = TEX_WHEEL
+		s.material = chrome
+		if kit[4] != 0:
+			s.modulate = Color("#9ae9ff") if kit[4] == 1 else Color("#ff8878")
+		var far := Sprite2D.new()
+		far.texture = TEX_WHEEL
+		far.modulate = Color("#59465b")
+		far.position = Vector2(x+7,WHEEL_REST_Y-5)
+		far.z_index = -1
+		chassis.add_child(far)
 		w.add_child(s)
 		add_child(w)
 		wheels.append(w)
@@ -399,7 +452,7 @@ func _build_lights() -> void:
 	_brake_light = _light(TEX_RADIAL, Vector2(-40, 15), Color(1, 0.15, 0.1), 0.9, 0.4)
 	chassis.add_child(_brake_light)
 	for x in [-20.0, 16.0]:
-		var cabin := _light(TEX_RADIAL, Vector2(x, -2), Color(1, 0.82, 0.55), 1.3, 1.5)
+		var cabin := _light(TEX_RADIAL, Vector2(x, -2), Color(1, 0.88, 0.70), 0.78, 1.3)
 		cabin.range_item_cull_mask = 2  # only the interior + riders
 		chassis.add_child(cabin)
 		_cabin_lights.append(cabin)
@@ -468,6 +521,7 @@ func _physics_process(delta: float) -> void:
 func _drive(right: float) -> void:
 	var speed := get_speed()
 	var grip: float = {"mud": 0.55, "ice": 0.35}.get(surface, 1.0)
+	if kit[4] == 1: grip = maxf(grip,0.8)
 	if surface == "mud":  # sticky: drags the bus down
 		chassis.apply_central_force(Vector2(-chassis.linear_velocity.x * 1.4, 0) * chassis.mass)
 	for w in wheels:
@@ -912,6 +966,7 @@ func _break_apart() -> void:
 		var rect: Rect2 = piece[2]
 		var local := Rect2(rect.position + BODY_ORIGIN, rect.size)
 		var body := _debris(piece[1], CANVAS_ORIGIN, local, piece[3], xf)
+		body.get_child(1).material = _shell[piece[0]].material
 		var outward := local.get_center().normalized()
 		body.linear_velocity = vel * 0.8 + outward * randf_range(70, 170) \
 				+ Vector2(randf_range(-70, 70), randf_range(-280, -110))
@@ -919,6 +974,9 @@ func _break_apart() -> void:
 		_shell[piece[0]].hide()
 		if piece[0] == "sign":
 			_sign_light.reparent(body)
+	trim.hide()
+	for part in chassis.get_children():
+		if part is Sprite2D and part.z_index == -1: part.hide()
 	_shatter_glass(xf, vel)
 
 	_rocket_debris = _debris(TEX_ROCKET, ROCKET_POS, Rect2(ROCKET_POS, ROCKET_SIZE), 0.25, xf)
@@ -1040,6 +1098,7 @@ func _spark_burst(at: Vector2) -> void:
 # --- Helpers ----------------------------------------------------------------
 
 func _set_flames(on: bool) -> void:
+	_haze.visible = on
 	for f in _flames:
 		f.visible = on
 	_exhaust.emitting = on
@@ -1057,7 +1116,7 @@ func _animate_flames(delta: float) -> void:
 		for i in _flames.size():
 			var f := _flames[i]
 			f.frame = randi() % 3
-			f.scale.x = randf_range(0.85, 1.2) * grow
+			f.scale.x = randf_range(1.6, 2.1) * grow
 			f.position.x = NOZZLES[i].x - 8 * f.scale.x
 		_rocket_light.energy = randf_range(1.2, 1.9)
 
@@ -1119,3 +1178,27 @@ static func _gradient(stops: Array) -> Gradient:
 	g.offsets = PackedFloat32Array(stops.map(func(s): return s[0]))
 	g.colors = PackedColorArray(stops.map(func(s): return s[1]))
 	return g
+
+
+func scout_warn() -> void:
+	Fx.bubble(_dog,"!", Color("#863728"))
+	# Short descending double yip, synthesized once per bus.
+	if not has_node("Scout"):
+		var player := AudioStreamPlayer.new()
+		player.name = "Scout"
+		player.bus = "SFX"
+		player.volume_db = -12
+		var bark := AudioStreamWAV.new()
+		bark.format = AudioStreamWAV.FORMAT_16_BITS
+		bark.mix_rate = 22050
+		var samples := PackedByteArray()
+		samples.resize(17640)
+		for i in 8820:
+			var t := fmod(i/22050.0,0.2)
+			var phase := TAU*(560*t-1170*t*t)
+			var y := sin(phase)+0.35*sin(3*phase)+0.25*sin(2.05*phase)
+			samples.encode_s16(2*i,int(y*16000*sin(PI*minf(1,t/0.132))))
+		bark.data = samples
+		player.stream = bark
+		add_child(player)
+	get_node("Scout").play()

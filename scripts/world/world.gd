@@ -32,6 +32,7 @@ func build(biome: String, segments: Array) -> World:
 	var sky := CanvasLayer.new()
 	sky.layer = -10
 	backdrop = Backdrop.new().setup(biome, terrain.surface_y(0))
+	backdrop.route_length = terrain.finish_x
 	sky.add_child(backdrop)
 	add_child(sky)
 	if b.get("wall", false):  # behind the road: drawn before the terrain
@@ -90,6 +91,7 @@ func spawn_bus(at := Vector2.INF, fuel := 100.0, vel := Vector2.ZERO) -> Bus:
 	add_child(bus)
 	move_child(bus, life.get_index())
 	weeds.bus = bus
+	props.bus = bus
 	life.bus = bus
 	shadow.bus = bus
 	bus.impact_style = {"jungle": "mud", "mountain": "gravel", "snow": "snow", "volcano": "sparks",
@@ -113,7 +115,7 @@ func set_weather(kind: String) -> void:
 	add_child(layer)
 
 
-## music: a level's or story leg's own track ("music_<name>"); defaults to the world's.
+## music: a level's or job's own track ("music_<name>"); defaults to the world's.
 func start_ambience(music := "") -> void:
 	var b := Biomes.get_biome(biome_name)
 	Audio.music(music if music != "" else b.music)

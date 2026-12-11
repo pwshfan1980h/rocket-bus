@@ -1,9 +1,9 @@
 extends Control
-## Arcade level select: 7 worlds, 25 levels, showing saved stars, best score, and best grade.
+## Arcade level select: stunts and jobs, showing saved stars, best score, and best grade.
 ## Left/Right (or A/D) switches worlds, Up/Down (or W/S) picks a level, Enter/Click launches.
 
-const WORLD_BIOMES := ["desert", "jungle", "mountain", "snow", "volcano", "moon", "border"]
-const WORLD_SHORT := ["DESERT", "JUNGLE", "MTNS", "SNOW", "VOLCANO", "MOON", "BORDER"]
+const WORLD_BIOMES := ["desert","city", "jungle", "mountain", "snow", "volcano", "moon", "border"]
+const WORLD_SHORT := ["DESERT","CITY","JUNGLE","MTNS","SNOW","LAVA","MOON","BORDER"]
 const GOLD := Color("#ffcc26")
 const CYAN := Color("#3cf0dc")
 const PINK := Color("#ff4aa8")
@@ -19,10 +19,11 @@ var _time := 0.0
 
 func _ready() -> void:
 	size = Vector2(480, 270)
-	_world = clampi(GameState.current_level / 4, 0, WORLD_BIOMES.size() - 1)
-	_row = GameState.current_level % 4
-	if _row >= _world_levels(_world).size():
-		_row = 0
+	for i in Levels.REGIONS.size():
+		if GameState.current_level in Levels.REGIONS[i]:
+			_world = i
+			_row = Levels.REGIONS[i].find(GameState.current_level)
+			break
 
 	_sky_layer = CanvasLayer.new()
 	_sky_layer.layer = -10
@@ -30,7 +31,7 @@ func _ready() -> void:
 	_set_backdrop()
 
 	var shade := ColorRect.new()
-	shade.color = Color(0.05, 0.02, 0.1, 0.58)
+	shade.color = Color(0.05, 0.02, 0.1, 0.37)
 	shade.size = size
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(shade)
@@ -50,13 +51,8 @@ func _process(delta: float) -> void:
 	_art.queue_redraw()
 
 
-func _world_levels(w: int) -> Array[int]:
-	var out: Array[int] = []
-	var start := w * 4
-	var stop := mini(start + 4, Levels.count())
-	for i in range(start, stop):
-		out.append(i)
-	return out
+func _world_levels(w: int) -> Array:
+	return Levels.REGIONS[w]
 
 
 func _set_backdrop() -> void:
@@ -130,7 +126,7 @@ func _row_at(p: Vector2) -> int:
 
 
 func _tab_rect(i: int) -> Rect2:
-	var w := 64.0
+	var w := 55.0
 	var gap := 2.0
 	var total := WORLD_SHORT.size() * w + (WORLD_SHORT.size() - 1) * gap
 	var x0 := (480.0 - total) * 0.5
@@ -138,7 +134,7 @@ func _tab_rect(i: int) -> Rect2:
 
 
 func _card_rect(i: int) -> Rect2:
-	return Rect2(36, 68 + i * 40, 408, 34)
+	return Rect2(14, 64 + i * 25, 260, 22)
 
 
 func _select_world(w: int) -> void:
@@ -153,9 +149,9 @@ func _select_world(w: int) -> void:
 func _launch(idx: int) -> void:
 	_active = false
 	Audio.play("ui_select", -4.0)
-	GameState.story_mode = false
 	GameState.checkpoint = {}
 	GameState.current_level = idx
+	GameState.damage = 0
 	Transition.go("res://scenes/level.tscn", 0.2)
 
 
@@ -193,57 +189,41 @@ func _draw_ui() -> void:
 		_art.draw_string(font, Vector2(r.position.x, r.position.y + 11), WORLD_SHORT[i],
 				HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 8, GOLD if sel else Color(1, 1, 1, 0.65))
 
-	# Level cards for selected world
 	var lvls := _world_levels(_world)
 	for i in lvls.size():
-		var idx := lvls[i]
-		var def := Levels.get_level(idx)
+		var idx: int = lvls[i]
+		var info := Levels.get_level(idx)
 		var r := _card_rect(i)
 		var sel := i == _row
-		var bg := Color(0.16, 0.08, 0.25, 0.96) if sel else Color(0.08, 0.04, 0.14, 0.85)
-		_art.draw_rect(r, bg)
-		_art.draw_rect(r, GOLD if sel else Color(1, 1, 1, 0.18), false, 2.0 if sel else 1.0)
-		if sel:
-			var pulse := 1.0 if fmod(_time, 0.6) < 0.35 else 0.6
-			_art.draw_rect(Rect2(r.position.x + 3, r.position.y + 3, 4, r.size.y - 6), GOLD * Color(1, 1, 1, pulse))
-
-		# Code + title
-		var code := Levels.code(idx)
-		_art.draw_string(font, Vector2(r.position.x + 14, r.position.y + 15), code,
-				HORIZONTAL_ALIGNMENT_LEFT, 44, 8, CYAN)
-		_art.draw_string(font, Vector2(r.position.x + 56, r.position.y + 15), def.title,
-				HORIZONTAL_ALIGNMENT_LEFT, 190, 8, GOLD if sel else Color.WHITE)
-
-		# Sub-line: weather / best score
-		var sub_parts: Array[String] = []
-		if GameState.best.has(idx):
-			sub_parts.append("BEST %d" % GameState.best[idx])
-		if def.get("weather", "") != "":
-			sub_parts.append(str(def.weather).to_upper())
-		var sub := "  /  ".join(sub_parts)
-		if sub != "":
-			_art.draw_string(font, Vector2(r.position.x + 56, r.position.y + 27), sub,
-					HORIZONTAL_ALIGNMENT_LEFT, 220, 8, Color(1, 1, 1, 0.5))
-
-		# Stars
-		var sc: int = GameState.stars.get(idx, 0)
-		for s in 3:
-			_draw_star(Vector2(r.end.x - 104 + s * 16, r.position.y + 17), s < sc)
-
-		# Grade box
-		var gbox := Rect2(r.end.x - 42, r.position.y + 5, 34, 24)
-		_art.draw_rect(gbox, Color(0.05, 0.02, 0.09, 0.9))
-		_art.draw_rect(gbox, Color(1, 1, 1, 0.2), false, 1.0)
-		var g: String = GameState.grades.get(idx, "")
-		if g != "":
-			var gc := Color.from_hsv(fmod(_time * 0.8, 1.0), 0.6, 1.0) if g == "SS" else Grading.color(g)
-			var gsize := 16 if g.length() == 1 else 8
-			var gy := gbox.position.y + (20 if gsize == 16 else 16)
-			_art.draw_string(font, Vector2(gbox.position.x, gy), g,
-					HORIZONTAL_ALIGNMENT_CENTER, gbox.size.x, gsize, gc)
-		else:
-			_art.draw_string(font, Vector2(gbox.position.x, gbox.position.y + 16), "--",
-					HORIZONTAL_ALIGNMENT_CENTER, gbox.size.x, 8, Color(1, 1, 1, 0.25))
+		var ink := Color("#170e25") if sel else Color("#fff0d9")
+		_art.draw_rect(r, GOLD if sel else Color("#160d27e8"))
+		var x := r.position.x
+		var y := r.position.y + 15
+		var is_job := info.has("job")
+		_art.draw_rect(Rect2(x,y-15,3,22),PINK if is_job else CYAN)
+		_art.draw_string(font, Vector2(x+10,y), "JOB" if is_job else Levels.code(idx), HORIZONTAL_ALIGNMENT_LEFT, 32,8,ink if sel else (PINK if is_job else CYAN))
+		_art.draw_string(font,Vector2(x+46,y),info.title,HORIZONTAL_ALIGNMENT_LEFT,150,8,ink)
+		for j in 3:
+			_draw_star(Vector2(r.end.x-49+j*17,y-4),j<GameState.stars.get(idx,0))
+	var current: int = lvls[_row]
+	var data := Levels.get_level(current)
+	var job := data.has("job")
+	_art.draw_rect(Rect2(283,64,182,172),Color("#190f29ee"))
+	_art.draw_rect(Rect2(283,64,182,3),PINK if job else CYAN)
+	_art.draw_string(font,Vector2(294,83),("JOB   " if job else "STUNT ")+Levels.code(current),HORIZONTAL_ALIGNMENT_LEFT,-1,8,PINK if job else CYAN)
+	_art.draw_string(font,Vector2(294,103),data.title,HORIZONTAL_ALIGNMENT_LEFT,-1,8,Color.WHITE)
+	var tags: Array = data.tags if job else Array(data.tags[0].split(" / "))
+	var tag_y := 121
+	for tag in tags:
+		_art.draw_string(font,Vector2(294,tag_y),tag,HORIZONTAL_ALIGNMENT_LEFT,-1,8,GOLD)
+		tag_y+=12
+	var gaps := 0
+	for seg in data.segments:
+		if seg.t == "gap": gaps += 1
+	var details := ["%d GAPS   %d FUEL"%[gaps,data.fuel],str(data.get("weather","")).to_upper(),
+		"BEST   %s"%str(GameState.best.get(current,"--")), "GRADE  "+GameState.grades.get(current,"--")]
+	for i in details.size():
+		_art.draw_string(font,Vector2(294,168+i*16),details[i],HORIZONTAL_ALIGNMENT_LEFT,-1,8,Color("#fce7cf") if i<2 else CYAN)
 
 	# Footer
 	_art.draw_string(font, Vector2(18, 258), "ESC BACK", HORIZONTAL_ALIGNMENT_LEFT, 100, 8, Color(1, 1, 1, 0.55))

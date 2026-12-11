@@ -20,6 +20,7 @@ extends Node2D
 
 const SHADER := preload("res://assets/shaders/terrain.gdshader")
 const SURFACE_SHADER := preload("res://assets/shaders/road_surface.gdshader")
+const FAR_EDGE := Vector2(9, -14)
 const SURFACE_DEPTH := 18.0  ## road + roadbed band drawn over the soil
 const RUNWAY := 700.0  # road behind the start line (the bus drives in from here)
 const DEPTH := 2600.0  ## ground goes far down so falling never shows sky under the level
@@ -33,6 +34,7 @@ var gaps: Array[Dictionary] = []
 var ramps: Array[Dictionary] = []
 var pickups: Array[Vector2] = []
 var zones: Array[Dictionary] = []  # {"x0", "x1", "kind": "mud"|"ice"}
+var express: Array[Vector2] = []
 var checkpoints: Array[float] = []
 var stops: Array[Dictionary] = []  # {"x0", "x1", "board", "drop", "name", "done"}
 var signs: Array[Vector2] = []
@@ -58,6 +60,9 @@ func build(segments: Array, biome_name: String) -> Terrain:
 	_add_flat(RUNWAY)
 	for seg in segments:
 		match seg.t:
+			"express":
+				express.append(Vector2(_x, _x + seg.len))
+				_add_flat(seg.len)
 			"flat":
 				_add_flat(seg.len)
 			"hill":
@@ -85,7 +90,7 @@ func build(segments: Array, biome_name: String) -> Terrain:
 				var base := _y
 				var x0 := _x
 				_add_curve(seg.len, func(t): return base - seg.rise * ramp_profile(t))
-				var r := {"x0": x0, "x1": x0 + seg.len, "lip_x": _x, "top_y": _y, "base_y": base, "kicker": true}
+				var r := {"x0": x0, "x1": x0 + seg.len, "lip_x": _x, "top_y": _y, "base_y": base, "kicker": true, "comet": seg.get("comet", false)}
 				ramps.append(r)
 				_cur_ramps.append(r)
 				_add_point(_x + 3, base)  # straight back down to the road behind the lip
@@ -325,19 +330,18 @@ func _ground_line(isl: Dictionary) -> PackedVector2Array:
 	return out
 
 
-## A band hugging the ground line, UV = (world x, depth below the surface), for road_surface.gdshader.
+## Negative depths cover the receding road deck. Zero stays at wheel contact.
 func _surface_mesh(line: PackedVector2Array) -> ArrayMesh:
 	var verts := PackedVector2Array()
 	var uvs := PackedVector2Array()
+	var offsets := [FAR_EDGE, Vector2.ZERO, Vector2(0, SURFACE_DEPTH)]
 	for i in line.size() - 1:
-		var a := line[i]
-		var b := line[i + 1]
-		var down := Vector2(0, SURFACE_DEPTH)
-		verts.append_array([a, b, b + down, a, b + down, a + down])
-		for depth in [0.0, 0.0, SURFACE_DEPTH, 0.0, SURFACE_DEPTH, SURFACE_DEPTH]:
-			uvs.append(Vector2(0, depth))
-		for k in range(verts.size() - 6, verts.size()):
-			uvs[k].x = verts[k].x
+		for j in 2:
+			for corner in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 0), Vector2i(1, 1), Vector2i(0, 1)]:
+				var pos := line[i + corner.x]
+				var offset: Vector2 = offsets[j + corner.y]
+				verts.append(pos + offset)
+				uvs.append(Vector2(pos.x, offset.y))
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -351,6 +355,7 @@ func _surface_material(spec: Dictionary) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = SURFACE_SHADER
 	mat.set_shader_parameter("style", spec.style)
+	mat.set_shader_parameter("stripe", Color(biome.ground.line) if biome.ground.line != "" else Color.TRANSPARENT)
 	for key in ["top", "road", "road_d", "fleck", "bed", "bed_d"]:
 		mat.set_shader_parameter(key, Color(spec[key]))
 	mat.set_shader_parameter("glow", Color(spec.get("glow", "#00000000")))
@@ -387,26 +392,24 @@ func _collision(isl: Dictionary, bottom: float, phys: PhysicsMaterial) -> Static
 
 func _draw_overlay(n: Node2D) -> void:
 	var g: Dictionary = biome.ground
-	var line_col := Color(g.line) if g.line != "" else Color.TRANSPARENT
 	for isl in islands:
 		var ground := _ground_line(isl)
-		# Dashed center line on the road.
-		if line_col.a > 0.0:
-			var x: float = isl.x0 + 10.0
-			while x < isl.x1 - 16:
-				var y := _line_y(ground, x)
-				var y2 := _line_y(ground, x + 12)
-				n.draw_line(Vector2(x, y + 4), Vector2(x + 12, y2 + 4), line_col, 2.0)
-				x += 24
+		_rails(n, ground, Color(g.surface.top))
 		# Cliff faces at the island ends.
 		var dark := Color(g.body[0]).darkened(0.45)
 		for end in [isl.x0, isl.x1]:
 			var top := _line_y(ground, end)
 			var dir := 1.0 if end == isl.x0 else -1.0
-			for k in 60:
-				var y := top + 11 + k * 6
-				var w := 3.0 + float((k * 7) % 4)
-				n.draw_rect(Rect2(end if dir > 0 else end - w, y, w, 6), dark)
+			var count := 2 if biome.get("floating", false) else 22
+			for k in count:
+				var y := top + 11 + k * 16
+				var width := 8.0 + float((k * 13 + int(end)) % 11)
+				var x: float = end if dir > 0 else end - width
+				var rock := Color(g.body[k % g.body.size()])
+				n.draw_rect(Rect2(x, y, width, 16), dark)
+				n.draw_rect(Rect2(x + 1, y + 1, width - 2, 12), rock.darkened(0.24))
+				n.draw_rect(Rect2(x + 1, y + 1, width - 2, 2), rock.lightened(0.18))
+				n.draw_rect(Rect2(end if dir > 0 else end - 3, y + 3, 3, 12), rock)
 	for r in ramps:
 		_draw_ramp(n, r)
 	for z in zones:
@@ -434,20 +437,47 @@ static func ramp_profile(t: float) -> float:
 
 
 func _draw_ramp(n: Node2D, r: Dictionary) -> void:
-	var plank := Color("#b87a3e")
-	var plank_d := Color("#744626")
+	var plank := Color("#ffab29")
+	if r.get("comet", false):
+		plank = Color("#41fff8")
+		var gate := Vector2(finish_x, surface_y(finish_x) - Levels.COMET_HEIGHT)
+		n.draw_dashed_line(gate, gate + Vector2(0, -190), Color("#fffba7"), 3, 9)
+		n.draw_rect(Rect2(gate, Vector2(120, 20)), Color("#30143c"))
+		n.draw_rect(Rect2(gate, Vector2(120, 3)), Color("#ff4aa8"))
+		n.draw_string(PixelFont.get_font(), gate + Vector2(9, 15), "^ COMET +2500", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("#ffda41"))
+		for i in 4:
+			var pos := Vector2(r.x0 - 130 + i * 31, r.base_y - 20)
+			n.draw_polyline(PackedVector2Array([pos + Vector2(-8, -10), pos, pos + Vector2(-8, 10)]), plank, 5)
+	var ink := Color("#201830")
+	var steel := Color("#827293")
 	var top := PackedVector2Array()
 	for i in 17:
 		var t := i / 16.0
 		top.append(Vector2(lerpf(r.x0, r.x1, t), r.base_y - (r.base_y - r.top_y) * ramp_profile(t)))
 	var poly := top.duplicate()
 	poly.append(Vector2(r.x1, r.base_y))
-	n.draw_colored_polygon(poly, plank_d)
-	for i in range(1, 16):  # support struts
-		n.draw_line(top[i] + Vector2(0, 2), Vector2(top[i].x, r.base_y), plank_d.darkened(0.35), 1.0)
+	n.draw_colored_polygon(poly, ink)
+	# Riveted trestles, diagonal braces, lit lip and paired takeoff arrows.
+	for i in range(4, 17, 2):
+		var foot := Vector2(top[i].x, r.base_y)
+		var head := top[i] + Vector2(0, 3)
+		n.draw_line(head, foot, steel, 4)
+		n.draw_line(head + Vector2.LEFT, foot + Vector2.LEFT, plank, 1)
+		n.draw_line(foot, top[i-2], steel.darkened(0.24), 3)
+		n.draw_line(foot, top[i-2], steel, 1)
+		n.draw_rect(Rect2(foot - Vector2(4, 3), Vector2(8, 3)), ink)
+	for i in 16:
+		var a := top[i]
+		var b := top[i+1]
+		n.draw_colored_polygon(PackedVector2Array([a, b, b + FAR_EDGE, a + FAR_EDGE]), Color("#40344e") if i % 2 else Color("#35283f"))
+		n.draw_line(a + FAR_EDGE, b + FAR_EDGE, plank, 3)
+		n.draw_line(a, b, ink, 6)
+		n.draw_line(a, b, plank, 3)
+		n.draw_rect(Rect2(a - Vector2.ONE, Vector2(2, 2)), Color("#fff3c6"))
 		if i % 3 == 1:
-			n.draw_line(top[i] + Vector2(0, 2), Vector2(top[i].x + 12, r.base_y), plank_d.darkened(0.2), 1.0)
-	n.draw_polyline(top, plank, 3.0)
+			var p := a.lerp(b, 0.45) + FAR_EDGE * 0.5
+			var tangent := (b - a).normalized()
+			n.draw_polyline(PackedVector2Array([p - FAR_EDGE * 0.29, p + tangent * 5, p + FAR_EDGE * 0.29]), plank, 3)
 	for y in range(int(r.top_y), int(r.base_y), 6):  # hazard stripes on the lip
 		n.draw_rect(Rect2(r.lip_x - 4, y, 4, 3), Color("#ffc828"))
 		n.draw_rect(Rect2(r.lip_x - 4, y + 3, 4, 3), Color("#1a1420"))
@@ -483,3 +513,24 @@ func _line_y(line: PackedVector2Array, x: float) -> float:
 			var t := (x - line[i].x) / maxf(0.001, line[i + 1].x - line[i].x)
 			return lerpf(line[i].y, line[i + 1].y, t)
 	return line[-1].y
+
+
+## Occasional rails at the far edge leave the wheel contact line unobstructed.
+func _rails(n: Node2D, line: PackedVector2Array, rim: Color) -> void:
+	var x := line[0].x + 5
+	var prev := Vector2.INF
+	while x + 20 < line[-1].x:
+		if int(x / 420) % 3 == 1 and not is_nan(ground_y(x)):
+			var foot := Vector2(x, _line_y(line, x)) + FAR_EDGE
+			var tip := foot - Vector2(0, 14)
+			n.draw_line(foot, tip, Color("#32223d"), 4)
+			n.draw_line(foot, tip, rim, 1)
+			if prev != Vector2.INF:
+				n.draw_line(prev, tip, Color("#30233c"), 6)
+				n.draw_line(prev - Vector2(0, 2), tip - Vector2(0, 2), rim.lightened(0.35), 2)
+			n.draw_rect(Rect2(tip - Vector2(3, 2), Vector2(6, 4)), Color("#ff884d"))
+			n.draw_rect(Rect2(tip - Vector2(2, 2), Vector2(4, 2)), Color("#ffef96"))
+			prev = tip
+		else:
+			prev = Vector2.INF
+		x += 38

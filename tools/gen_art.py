@@ -261,6 +261,7 @@ def rack():
 
 
 GLYPHS = {
+    "9": ["111", "101", "111", "001", "111"],
     "R": ["110", "101", "110", "101", "101"],
     "O": ["010", "101", "101", "101", "010"],
     "C": ["011", "100", "100", "100", "011"],
@@ -276,11 +277,11 @@ def roof_sign():
     c.rect(26, 1, 53, 7, PINK)
     c.rect(27, 2, 52, 6, BLACK)
     c.rect(26, 1, 53, 1, (255, 120, 190))
-    for i, ch in enumerate("ROCKET"):
+    for i, ch in enumerate("99"):
         for gy, row in enumerate(GLYPHS[ch]):
             for gx, bit in enumerate(row):
                 if bit == "1":
-                    c.set(28 + i * 4 + gx, 2 + gy, YEL)
+                    c.set(36 + i * 4 + gx, 2 + gy, YEL)
     c.save("bus_sign.png")
 
 

@@ -43,7 +43,7 @@ func _physics_process(delta: float) -> void:
 	_rumble.volume_db = move_toward(_rumble.volume_db, target, 40.0 * delta)
 
 
-## Called by the story run every frame of play to keep the rumble going.
+## Called by the job every frame of play to keep the rumble going.
 func hear() -> void:
 	_heard_at = _time
 

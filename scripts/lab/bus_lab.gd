@@ -87,7 +87,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.is_action("reset"):
 			spawn(preset)
 		elif event.is_action("pause"):
-			Transition.go("res://scenes/main_menu.tscn")
+			Transition.go("res://scenes/garage.tscn")
 
 
 func _physics_process(delta: float) -> void:
@@ -200,12 +200,12 @@ func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 10
 	add_child(layer)
-	var title := _label(layer, "ROCKET BUS", Vector2(8, 8), 16, Color("#ffcc26"), 4)
+	var title := _label(layer, "TEST TRACK", Vector2(8, 8), 16, Color("#ffcc26"), 4)
 	title.label_settings.shadow_size = 1
 	_label(layer, "BUS LAB", Vector2(176, 16), 8, Color("#ff4aa8"), 2)
 	_hud.preset = _label(layer, "", Vector2(8, 28), 8, Color("#3cf0dc"), 2)
 	_hud.result = _label(layer, "", Vector2(8, 232), 8, Color.WHITE, 2)
-	_label(layer, "1 PERFECT 2 GOOD 3 HARD 4 CRASH 5 RAMP 6 DRIVE\n<- -> DRIVE/TILT  SHIFT ROCKET  SPACE BRAKE  R RESET  ESC MENU",
+	_label(layer, "1 PERFECT 2 GOOD 3 HARD 4 CRASH 5 RAMP 6 DRIVE\n<- -> DRIVE/TILT  SHIFT ROCKET  SPACE BRAKE  R RESET  ESC SHOP",
 			Vector2(8, 248), 8, Color("#d8f8ff"), 2)
 	_label(layer, "FUEL", Vector2(364, 10), 8, Color("#ffcc26"), 2)
 	var back := ColorRect.new()

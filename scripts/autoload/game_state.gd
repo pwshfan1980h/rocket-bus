@@ -15,21 +15,22 @@ var gore_on := true
 var seen_intro := false
 ## How much of the world the camera shows: 1.0 = the original framing, 0.5 = twice as wide.
 const VIEW_ZOOMS := [1.0, 0.8, 0.67, 0.5, 0.4]
-var view_zoom := 0.67
+var view_zoom := 1.0
+var kit := Fleet.DEFAULT.duplicate()
+var view_mode := 0
+var views := ["AUTO", "CHASE", "CAB", "SIDE"]
+var damage := 0
+
+
+func rank_points() -> int:
+	return total_stars()
+
+
+func crew(id: int) -> bool:
+	return id == kit[6] or id == kit[7]
+
 ## Last checkpoint reached this session: {level, x, fuel, clock, landings, cleared}.
 var checkpoint := {}
-## The story run in progress (roguelike: memory only, never saved). Empty = none.
-##   {"at": leg id, "path": [leg ids cleared], "lives", "score", "walked", "lost_cargo", "over": "" | "won" | "dead"}
-var story := {}
-var story_mode := false  ## the level scene is playing a story leg (not an arcade level)
-
-
-func new_story() -> void:
-	story = {"at": Story.FIRST, "path": [], "lives": Story.LIVES, "score": 0, "walked": 0, "lost_cargo": 0, "over": ""}
-	checkpoint = {}
-
-
-
 
 
 func _ready() -> void:
@@ -43,6 +44,15 @@ func _ready() -> void:
 		sfx_on = cfg.get_value("settings", "sfx", true)
 		gore_on = cfg.get_value("settings", "gore", true)
 		view_zoom = cfg.get_value("settings", "view_zoom", view_zoom)
+		view_mode = clampi(cfg.get_value("settings","view_mode",0),0,3)
+		var parts = cfg.get_value("garage","kit",[])
+		if parts is Array and parts.size() == kit.size():
+			for i in kit.size():
+				var id := int(parts[i])
+				if id >= 0 and id < Fleet.PARTS[i].size() and Fleet.PARTS[i][id][1] <= rank_points():
+					kit[i] = id
+			if kit[6] == kit[7]:
+				kit[7] = 1 if kit[6] == 0 else 0
 	apply_audio()
 
 
@@ -55,6 +65,8 @@ func save() -> void:
 	cfg.set_value("settings", "sfx", sfx_on)
 	cfg.set_value("settings", "gore", gore_on)
 	cfg.set_value("settings", "view_zoom", view_zoom)
+	cfg.set_value("settings","view_mode",view_mode)
+	cfg.set_value("garage","kit",kit)
 	cfg.save(PATH)
 
 

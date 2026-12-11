@@ -8,11 +8,20 @@ const LOOP := 960.0
 const COL := 2  # column width of the silhouette height maps
 const NEONS: Array[Color] = [Color(1, 0.27, 0.67), Color(0.24, 0.94, 0.86), Color(1, 0.86, 0.24), Color(0.6, 0.4, 1.0)]
 
+const VALLEYS := preload("res://assets/scenery/valleys.png")
+const FRONTIERS := preload("res://assets/scenery/frontiers.png")
+const REGIONS := ["desert", "city", "jungle", "mountain", "snow", "volcano", "moon", "border"]
+# Start the pan near the defining landmark. The sky never wraps or reverses.
+const START := [0.43, 0.12, 0.0, 0.4, 0.05, 0.54, 0.37, 0.49]
+var _region := 0
+var _light := 0
+var _panorama := ShaderMaterial.new()
+var route_length := 16000.0
 var biome: Dictionary
 ## World y of the "normal" road height; the horizon drifts as the camera climbs.
 var base_y := 0.0
+var front_view := false
 
-var _sky: Array[Color] = []
 var _layers: Array[Dictionary] = []
 var _stars: Array[Vector3] = []
 var _clouds: Clouds
@@ -21,19 +30,35 @@ var _time := 0.0
 
 func setup(biome_name: String, road_y := 0.0) -> Backdrop:
 	biome = Biomes.get_biome(biome_name)
+	_region = REGIONS.find(Biomes.base_name(biome_name))
+	if _region < 0: _region = 0
+	_light = maxi(0, ["", "dawn", "noon", "night"].find(biome_name.get_slice("@", 1)))
 	base_y = road_y
 	return self
 
 
 func _ready() -> void:
-	for c in biome.sky:
-		_sky.append(Color(c))
+	var mural := TextureRect.new()
+	mural.texture = VALLEYS if _region < 4 else FRONTIERS
+	mural.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	mural.texture_filter = TEXTURE_FILTER_LINEAR
+	mural.size = SIZE
+	mural.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mural.show_behind_parent = true
+	_panorama.shader = preload("res://assets/shaders/panorama.gdshader")
+	_panorama.set_shader_parameter("region", _region)
+	_panorama.set_shader_parameter("light", _light)
+	_panorama.set_shader_parameter("front_view", front_view)
+	_panorama.set_shader_parameter("valley", Color(biome.layers[-1].color))
+	mural.material = _panorama
+	add_child(mural)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(biome.title)
-	for i in int(120 * biome.stars):
+	for i in int(78 * biome.stars):
 		_stars.append(Vector3(rng.randf() * LOOP, rng.randf() * 110, rng.randf() * TAU))
 	set_weather("")
-	for i in biome.layers.size():
+	if front_view: return
+	for i in range(biome.layers.size() - 2, biome.layers.size()):
 		var spec: Dictionary = biome.layers[i]
 		var layer := spec.duplicate()
 		layer.color = Color(spec.color)
@@ -43,8 +68,6 @@ func _ready() -> void:
 		layer.index = i
 		if spec.kind == "city":
 			_bake_city(layer, rng)
-		if spec.kind == "volcanoes":
-			layer.craters = _pending_craters
 		if spec.kind == "islands":
 			layer.islands = []
 			var ix := 0.0
@@ -57,6 +80,7 @@ func _ready() -> void:
 ## Rebuilds the clouds for the level's weather ("" = the biome's fair-weather sky).
 func set_weather(kind: String) -> void:
 	_clouds = Clouds.new().setup(biome, kind)
+	_panorama.set_shader_parameter("storm", 0.53 if _clouds.overcast else 0.18 if kind != "" else 0.0)
 
 
 func _process(delta: float) -> void:
@@ -67,29 +91,34 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	var cam := get_viewport().get_camera_2d()
 	var center := cam.get_screen_center_position() if cam else Vector2.ZERO
-	var horizon := roundf(clampf(176.0 - (center.y - base_y + 40.0) * 0.12, 120.0, 230.0))
+	var lift := clampf((base_y - center.y) * 0.054, -15, 21)
+	var start: float = START[_region]
+	var travel := lerpf(start, 1.0, clampf(center.x / maxf(1, route_length), 0, 1))
+	_panorama.set_shader_parameter("distance_along", travel)
+	_panorama.set_shader_parameter("lift", lift)
+	var horizon := 114.0 if front_view else roundf(182 + lift)
 	_draw_sky(horizon, center.x)
+	if front_view:
+		return
+	# Two independently scrolling foothill layers beneath the mural.
 	for layer in _layers:
-		var base: float = horizon + layer.get("dy", layer.index * 10.0)
+		var near: bool = layer == _layers.back()
+		var base := horizon + (38 if near else 21)
 		var scroll := fposmod(center.x * layer.parallax, LOOP)
+		var scale_y := 0.50 if layer.kind == "city" else 0.60
+		draw_set_transform(Vector2(0, base), 0, Vector2(1, scale_y))
 		if layer.kind == "city":
-			_draw_city(layer, base, scroll)
+			_draw_city(layer, 0, scroll)
 		elif layer.kind == "islands":
-			_draw_islands(layer, base, scroll)
-			continue  # floating: nothing below them but void
+			_draw_islands(layer, 0, scroll)
+			continue
 		else:
-			_draw_heights(layer, base, scroll)
-		draw_rect(Rect2(0, base, SIZE.x, SIZE.y - base + 1), layer.color)
+			_draw_heights(layer, 0, scroll)
+		draw_rect(Rect2(0, 0, SIZE.x, 180), layer.color)
+	draw_set_transform(Vector2.ZERO)
 
 
 func _draw_sky(horizon: float, cam_x: float) -> void:
-	var band := ceilf(horizon / _sky.size())
-	for i in _sky.size():
-		var y0 := i * band
-		draw_rect(Rect2(0, y0, SIZE.x, band + 1), _sky[i])
-		if i + 1 < _sky.size():  # dithered seam between bands
-			for dx in range(0, int(SIZE.x), 2):
-				draw_rect(Rect2(dx + int(y0) % 2, y0 + band - 1, 1, 1), _sky[i + 1])
 	var clear := not _clouds.overcast  # an overcast deck hides the stars and aurora
 	for s in _stars if clear else []:
 		var sx := fposmod(s.x - cam_x * 0.01, LOOP)
@@ -107,49 +136,7 @@ func _draw_sky(horizon: float, cam_x: float) -> void:
 				var a := (1.0 - k / 10.0) * (1.0 - t * t)
 				var pt := head - dir * k * 1.6
 				draw_rect(Rect2(roundf(pt.x), roundf(pt.y), 1, 1), Color(1, 0.97, 0.88, a))
-	if biome.aurora and clear:
-		for x in range(0, int(SIZE.x), 2):
-			var wave := sin(x * 0.02 + _time * 0.6) * 14 + sin(x * 0.051 - _time * 0.4) * 8
-			var top := 30 + wave
-			var a := 0.18 + 0.12 * sin(x * 0.03 + _time)
-			draw_rect(Rect2(x, top, 2, 26), Color(0.3, 1.0, 0.7, a))
-			draw_rect(Rect2(x, top + 26, 2, 14), Color(0.5, 0.4, 1.0, a * 0.6))
-	var sun: Dictionary = biome.sun
-	if sun.r > 0:
-		var c := Vector2(sun.x, horizon - 22 - (40 if sun.get("moon", false) else 0))
-		var r: float = sun.r
-		for dy in range(-int(r), int(r) + 1):
-			if sun.stripes and dy > 4 and (dy % 5) < 2:
-				continue
-			var half := sqrt(maxf(0.0, r * r - dy * dy))
-			var col := Color(sun.top).lerp(Color(sun.bottom), (dy + r) / (2 * r))
-			draw_rect(Rect2(roundf(c.x - half), c.y + dy, roundf(half * 2), 1), col)
-		if sun.get("moon", false):
-			for crater in [Vector3(-4, -3, 3), Vector3(5, 4, 2), Vector3(2, -7, 1.5)]:
-				draw_circle(c + Vector2(crater.x, crater.y), crater.z, Color(0.7, 0.74, 0.88))
-	if biome.get("nebula", false):
-		for k in 5:  # slow swirling bands of green and violet
-			for x in range(0, int(SIZE.x), 3):
-				var y := 40 + k * 34 + sin(x * 0.012 + _time * 0.15 + k) * 22 + sin(x * 0.031 - _time * 0.1) * 9
-				var col := Color(0.3, 0.9, 0.6, 0.07) if k % 2 == 0 else Color(0.6, 0.3, 0.9, 0.06)
-				draw_rect(Rect2(x, y, 3, 18 + k * 4), col)
-	if biome.get("earth", false):
-		_draw_earth(Vector2(360, 58), 20.0)
 	_clouds.draw(self, horizon, cam_x, _time, SIZE.x)
-
-
-func _draw_earth(c: Vector2, r: float) -> void:
-	for dy in range(-int(r), int(r) + 1):
-		var half := sqrt(maxf(0.0, r * r - dy * dy))
-		for dx in range(-int(half), int(half) + 1):
-			var land := sin((dx + _time * 2.0) * 0.35) * cos(dy * 0.4) + sin(dx * 0.17 + dy * 0.23) > 0.9
-			var col := Color("#3a7ae0") if not land else Color("#4aa050")
-			if sin(dx * 0.5 + dy * 0.9 + _time) > 0.93:
-				col = Color("#f0f4ff")  # clouds
-			if dx > half - 6:  # night side
-				col = col.darkened(0.6)
-			draw_rect(Rect2(c.x + dx, c.y + dy, 1, 1), col)
-	draw_arc(c, r + 1.5, 0, TAU, 32, Color(0.5, 0.7, 1.0, 0.35), 2.0)
 
 
 func _draw_heights(layer: Dictionary, base: float, scroll: float) -> void:
@@ -161,14 +148,16 @@ func _draw_heights(layer: Dictionary, base: float, scroll: float) -> void:
 		if h <= 0.5:
 			continue
 		var x := i * COL - fmod(scroll, COL)
-		draw_rect(Rect2(x, base - h, COL, h + 1), layer.color)
+		var slope := h - heights[posmod(first + i - 2, n)]
+		var face: Color = layer.color.lightened(0.07) if slope > 1 else layer.color
+		draw_rect(Rect2(x, base - h, COL, h + 1), face)
+		if slope >= 0:
+			draw_rect(Rect2(x, base - h, COL, 2), face.lightened(0.16))
 		if layer.cap.a > 0.0 and h > layer.h * 0.55:
 			var cap_h: float = (h - layer.h * 0.55) * 0.55 + ((first + i) % 3)
 			draw_rect(Rect2(x, base - h, COL, cap_h), layer.cap)
 		if layer.stripe.a > 0.0 and h > 14:
 			draw_rect(Rect2(x, base - h * 0.55, COL, 3), layer.stripe)
-	if layer.kind == "volcanoes":
-		_draw_volcano_fx(layer, base, scroll)
 
 
 func _draw_islands(layer: Dictionary, base: float, scroll: float) -> void:
@@ -184,43 +173,6 @@ func _draw_islands(layer: Dictionary, base: float, scroll: float) -> void:
 		draw_colored_polygon(pts, layer.color)
 		draw_rect(Rect2(x + w * 0.2, y - 5, w * 0.5, 2), layer.color.lightened(0.25))
 		draw_rect(Rect2(x + w * 0.45, y + w * 0.5, 3, 3), Color(0.4, 1.0, 0.7, 0.5))  # glowing underside
-
-
-func _draw_volcano_fx(layer: Dictionary, base: float, scroll: float) -> void:
-	for peak in layer.get("craters", []):
-		var x := fposmod(peak.x - scroll, LOOP)
-		if x > SIZE.x + 40:
-			continue
-		var top: float = base - peak.y
-		var glow := 0.6 + 0.4 * sin(_time * 3.0 + peak.x)
-		draw_rect(Rect2(x - 6, top, 12, 3), Color(1, 0.55, 0.1, glow))
-		draw_rect(Rect2(x - 3, top + 3, 6, 6), Color(1, 0.35, 0.05, glow * 0.7))
-		_draw_lava_flow(layer, base, scroll, x, peak.x)
-		for k in 3:  # lava bombs arcing out of the crater
-			var t := fmod(_time * 0.45 + k * 0.37 + peak.x * 0.01, 1.0)
-			var vx := (_h(peak.x + k) - 0.5) * 50.0
-			var bp := Vector2(x + vx * t, top - 46.0 * t + 52.0 * t * t)
-			draw_rect(Rect2(roundf(bp.x), roundf(bp.y), 2, 2), Color(1, 0.75, 0.2, 1.0 - t * 0.6))
-			draw_rect(Rect2(roundf(bp.x - vx * 0.03), roundf(bp.y + 2), 1, 2), Color(1, 0.4, 0.1, 0.6 * (1.0 - t)))
-		for k in 6:  # smoke plume
-			var t := fmod(_time * 0.25 + k / 6.0, 1.0)
-			var size := 6 + t * 26
-			draw_rect(Rect2(x - size / 2 + t * 30, top - t * 90, size, size * 0.6), Color(0.15, 0.08, 0.08, 0.5 * (1 - t)))
-
-
-## Glowing lava trickling down one flank of a backdrop volcano, hugging its outline.
-func _draw_lava_flow(layer: Dictionary, base: float, scroll: float, x: float, seed_x: float) -> void:
-	var heights: PackedFloat32Array = layer.heights
-	var n := heights.size()
-	var dir := 1.0 if _h(seed_x) > 0.5 else -1.0
-	var length := 26.0 + _h(seed_x + 3.0) * 30.0
-	for k in int(length / 2.0):
-		var sx := x + dir * k * 2.0
-		var h := heights[int(posmod(int((sx + scroll) / COL), n))]
-		var fade := 1.0 - k * 2.0 / length
-		var pulse := 0.65 + 0.35 * sin(_time * 2.5 - k * 0.5 + seed_x)
-		draw_rect(Rect2(roundf(sx), base - h + 1, 2, 3), Color(1, 0.4 + 0.3 * pulse, 0.08, fade * pulse))
-		draw_rect(Rect2(roundf(sx), base - h + 4, 2, 2), Color(0.8, 0.2, 0.05, fade * 0.5))
 
 
 static func _h(v: float) -> float:
@@ -255,11 +207,6 @@ func _heights(kind: String, max_h: float, rng: RandomNumberGenerator) -> PackedF
 	var h := PackedFloat32Array()
 	h.resize(n)
 	match kind:
-		"hills":
-			var p1 := rng.randf() * TAU
-			for i in n:
-				var x := i * COL
-				h[i] = max_h * (0.55 + 0.3 * sin(x / 80.0 + p1) + 0.15 * sin(x / 27.0))
 		"dunes":
 			for i in n:
 				var x := i * COL
@@ -278,28 +225,19 @@ func _heights(kind: String, max_h: float, rng: RandomNumberGenerator) -> PackedF
 						var edge := mini(k, w - 1 - k)
 						h[x + k] = maxf(h[x + k], top - maxf(0, slope - edge) * top / slope * 0.7)
 				x += w + rng.randi_range(10, 60)
-		"peaks", "volcanoes":
+		"peaks":
 			var peaks := []
-			var count := 7 if kind == "peaks" else 2
+			var count := 7
 			for k in count:
 				peaks.append(Vector3(rng.randf() * n, max_h * rng.randf_range(0.55, 1.0), rng.randf_range(0.7, 1.4)))
-			var craters := []
 			for i in n:
 				var best := max_h * 0.1
 				for p in peaks:
 					var d := absf(i - p.x)
 					d = minf(d, n - d)  # wrap around the loop
-					var v: float = p.y - d * COL * p.z * (1.0 if kind == "peaks" else 0.55)
-					if kind == "peaks":
-						v += sin(i * 1.7) * 2.0
-					else:
-						v = minf(v, p.y - 4.0)  # flat crater top
+					var v: float = p.y - d * COL * p.z + sin(i * 1.7) * 2.0
 					best = maxf(best, v)
 				h[i] = best
-			if kind == "volcanoes":
-				for p in peaks:
-					craters.append(Vector2(p.x * COL, p.y - 4.0))
-				_pending_craters = craters
 		"forest":
 			for i in n:
 				h[i] = max_h * 0.3
@@ -337,9 +275,6 @@ func _heights(kind: String, max_h: float, rng: RandomNumberGenerator) -> PackedF
 					h[idx] = maxf(h[idx], cy + sqrt(float(r * r - k * k)) * COL)
 				x += rng.randi_range(r, r * 2)
 	return h
-
-
-var _pending_craters := []
 
 
 ## Bakes one skyline row into a LOOP-wide texture. Spec keys: h (tallest),
@@ -411,7 +346,7 @@ func _bake_city(layer: Dictionary, rng: RandomNumberGenerator) -> void:
 		x += int(w * rng.randf_range(0.65, 1.0)) + (rng.randi_range(0, 2) if detail < 3 else 0)
 	layer.tex = ImageTexture.create_from_image(img)
 	# Only antenna tips still against the sky (not swallowed by a later, taller building).
-	layer.blinks = blinks.filter(func(b): return b.y < 1 or img.get_pixelv(Vector2i(b) - Vector2i(0, 1)).a == 0.0)
+	layer.blinks = blinks.filter(func(b): return b.x < LOOP and (b.y < 1 or img.get_pixelv(Vector2i(b) - Vector2i(0, 1)).a == 0.0))
 
 
 func _fill(img: Image, x: int, y: int, w: int, h: int, c: Color) -> void:

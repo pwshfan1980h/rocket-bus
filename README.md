@@ -1,23 +1,47 @@
 # Rocket Bus
 
-Launch a rugged rocket-powered school bus off ramps, fire the rocket to clear the gap, land it level.
+Launch a rocket-powered school bus off ramps, clear the gap and land on both wheels.
+Open the project in Godot 4.7 and press Play. [Play in your browser](https://pwshfan1980h.github.io/rocket-bus/).
 
-**Play:** https://pwshfan1980h.github.io/rocket-bus/
+## Arcade
 
-**Keys:** D / → drive · A / ← brake/reverse · Space hard brake · Shift (or W / ↑) rocket · H horn · - / = zoom · R retry · Esc pause · F1 (or ?) help
+Pick any of 32 routes across eight regions. Use A/D to change regions, W/S to select a route and Enter to drive.
+**Next Level** follows the order on the board. Each route keeps its own stars, score and grade.
 
-**Arcade:** all 25 maps across 7 worlds, start to finish. Stick a front flip for the full fanfare, keep every
-rider aboard (three bonks and they walk), and race the ghost of your best attempt when you retry.
+- The 25 stunt routes mix climbs and drops with hazards like falling bridges, rockslides and rising lava.
+- The seven pink **Job** rows add bus stops, trailers, passenger tips and a mudslide chase. Hold Space with both wheels inside a yellow stop. If a hitch snaps, reverse slowly until it reconnects.
+- On Express sections, tap Q/E to change lanes. Each gold ring gives 350 points and up to 12 fuel. V cycles between chase, cab and side views. Choose a default in Options. The side view returns before the next jump.
+- For a **Comet Exit**, pick up the last fuel can and hold Shift up the blue ramp. Cross above the marker for 2,500 extra points. A lower crossing still clears a completed route.
 
-**Story:** a roguelike run on 7 lives with no saves, start to finish. Seven hand-built legs across the
-city, the desert and the jungle, with two forks. The jobs:
-- Pull up at the shelter, stop on the pad in the yellow box and hold Space while people board, even on steep hills.
-- Tow a trailer. A rough landing snaps the hitch, so back up to the trailer to hook it again.
-- Outrun a mudslide.
-- Do what the passengers ask (or don't do what they forbid).
+## Controls
 
-Press **F1** anywhere for the field guide. It opens on the page for what you're doing, such as bus stops or towing.
+| Keys | Action |
+| --- | --- |
+| D / → and A / ← | Accelerate and brake or reverse. Tilt forward and back in the air. |
+| Shift, W or ↑ | Fire the rocket |
+| Space | Hard brake or hold at a stop |
+| H | Honk |
+| – / = | Zoom out or in |
+| R | Retry from the latest checkpoint or the start |
+| V | Change Express view or watch a crash replay on the results screen |
+| Esc | Pause or go back |
+| F1 or ? | Open the field guide |
 
-Made with Godot 4.7. Open the folder in Godot and press Play.
+In the **Garage**, use W/S to select a category and A/D to preview parts or crew.
+Enter equips an unlocked item. T takes the current setup to the test track.
+Arcade stars unlock parts and crew. Pick two crew members for perks such as ramp warnings or checkpoint repairs.
 
-Music and most sound effects: generated with ElevenLabs. See [CREDITS.md](CREDITS.md) and [docs/audio.md](docs/audio.md).
+## Route checks
+
+Run these from the project root after importing the project in Godot. The bot skips writing scores to the player save.
+
+```sh
+godot --headless -s tools/arcade_check.gd
+godot --headless --fixed-fps 30 scenes/level.tscn -- --botall --launch --hold
+godot --headless --fixed-fps 30 scenes/level.tscn -- --botjobs
+```
+
+The boosted run holds the rocket on the final ramp and keeps the throttle down in flight.
+Look for `WON` and `COMET` on each of the 32 route results. To test an ordinary finish, use `--botall --botend=1` without the launch flags.
+
+Music and most sound effects were generated with ElevenLabs. See [credits](CREDITS.md) and [audio notes](docs/audio.md).

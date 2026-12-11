@@ -6,6 +6,7 @@ shader_type canvas_item;
 // style: 0 asphalt, 1 dirt track, 2 packed snow, 3 regolith, 4 basalt, 5 alien rock
 
 uniform int style = 0;
+uniform vec4 stripe : source_color;
 uniform vec4 top : source_color;      // 1px lit lip
 uniform vec4 road : source_color;
 uniform vec4 road_d : source_color;   // ruts, cracks, shading
@@ -35,7 +36,24 @@ void fragment() {
 	float bed_end = road_end + bed_depth + floor(hash(col + 91.0) * 3.0) - 1.0;
 	float n = hash2(vec2(x, d));
 	vec4 c;
-	if (d < 1.0) {
+	if (d < 0.0) {
+		// Two worn wheel tracks, a raised shoulder and occasional reflectors.
+		float track = min(abs(d + 4.0), abs(d + 11.0));
+		float grain = hash2(vec2(floor(x / 3.0), d));
+		c = mix(road, top, 0.08 + 0.12 * grain);
+		if (track < 1.5) c = mix(c, road_d, 0.36 + 0.18 * grain);
+		if (n > 0.958) c = mix(c, fleck, 0.7);
+		if (style == 1 || style == 3) {
+			if (track < 1.0 && mod(x + d, 6.0) < 2.0) c = road_d;
+		} else if (style >= 4 && mod(x + floor(d / 3.0) * 2.0, 35.0) < 1.0) {
+			c = road_d;
+		}
+		if (d == -14.0 || d == -1.0) c = top;
+		if (d == -13.0 || d == -2.0) c = road_d;
+		if (d <= -12.0 && mod(x, 32.0) < 8.0) c = glow.a > 0.0 ? glow : mix(bed, top, 0.4);
+		if (d >= -8.0 && d <= -7.0 && mod(x, 38.0) < 20.0 && n > 0.07) c = mix(c, stripe, stripe.a);
+		if (style >= 4 && (d == -12.0 || d == -2.0)) c = mix(c, glow, 0.65 + 0.2 * sin(x * 0.06 - TIME * 3.0));
+	} else if (d < 1.0) {
 		c = top;
 		if (style == 2 && n > 0.9) c = vec4(1.0);  // snow glints
 	} else if (d < road_end) {
@@ -93,10 +111,27 @@ void fragment() {
 		c.rgb *= 0.82;
 		// Puddles: stretches of the lip that mirror the sky, with glints sliding along them.
 		float puddle = hash(floor(x / 23.0) + 5.0);
-		if (puddle > 0.55 && d < 2.0) {
+		if (puddle > 0.55 && d < 2.0 && (d >= 0.0 || hash2(vec2(col,d)) > 0.8)) {
 			float glint = sin(x * 0.9 - TIME * 6.0 + puddle * 40.0);
 			c = mix(c, vec4(0.72, 0.84, 1.0, 1.0), glint > 0.75 ? 0.85 : 0.4);
-		} else if (d < 1.0) {
+		} else if (d < 0.0) {
+		// Two worn wheel tracks, a raised shoulder and occasional reflectors.
+		float track = min(abs(d + 4.0), abs(d + 11.0));
+		float grain = hash2(vec2(floor(x / 3.0), d));
+		c = mix(road, top, 0.08 + 0.12 * grain);
+		if (track < 1.5) c = mix(c, road_d, 0.36 + 0.18 * grain);
+		if (n > 0.958) c = mix(c, fleck, 0.7);
+		if (style == 1 || style == 3) {
+			if (track < 1.0 && mod(x + d, 6.0) < 2.0) c = road_d;
+		} else if (style >= 4 && mod(x + floor(d / 3.0) * 2.0, 35.0) < 1.0) {
+			c = road_d;
+		}
+		if (d == -14.0 || d == -1.0) c = top;
+		if (d == -13.0 || d == -2.0) c = road_d;
+		if (d <= -12.0 && mod(x, 32.0) < 8.0) c = glow.a > 0.0 ? glow : mix(bed, top, 0.4);
+		if (d >= -8.0 && d <= -7.0 && mod(x, 38.0) < 20.0 && n > 0.07) c = mix(c, stripe, stripe.a);
+		if (style >= 4 && (d == -12.0 || d == -2.0)) c = mix(c, glow, 0.65 + 0.2 * sin(x * 0.06 - TIME * 3.0));
+	} else if (d == 0.0) {
 			c = mix(c, vec4(0.8, 0.88, 1.0, 1.0), 0.3);
 		}
 	}

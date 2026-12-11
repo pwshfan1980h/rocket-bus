@@ -6,7 +6,7 @@ extends Node2D
 const RATE := 30.0  ## samples per second of run clock
 const STRIDE := 7  ## floats per sample: chassis x, y, rotation, wheel0 x, y, wheel1 x, y
 const PIECES := ["bus_lower_r", "bus_lower_f", "bus_upper_r", "bus_upper_f", "bus_door", "bus_hood",
-	"bus_roof_r", "bus_roof_f", "bus_rack", "bus_bumper_f"]
+	"bus_roof_r", "bus_roof_f", "bus_rack", "bus_sign", "bus_bumper_f"]
 
 ## level key -> {"frames": PackedFloat32Array, "rank": float}
 static var best := {}
@@ -43,7 +43,7 @@ func _ready() -> void:
 	_body.add_child(rocket)
 	for piece in PIECES:
 		var s := Sprite2D.new()
-		s.texture = load("res://assets/sprites/%s.png" % piece)
+		s.texture = preload("res://assets/sprites/route_99.svg") if piece == "bus_sign" else load("res://assets/sprites/%s.png" % piece)
 		s.centered = false
 		s.position = Bus.CANVAS_ORIGIN
 		_body.add_child(s)

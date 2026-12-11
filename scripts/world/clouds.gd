@@ -93,7 +93,7 @@ func draw(n: CanvasItem, horizon: float, cam_x: float, time: float, width: float
 			continue
 		# Clouds rise and fall less than the hills as the camera climbs: they're farther away.
 		var y: float = roundf(176.0 + c.y + (horizon - 176.0) * c.lift - tex.get_height())
-		n.draw_texture(tex, Vector2(roundf(x), y))
+		n.draw_texture(tex, Vector2(roundf(x), y), Color(1, 1, 1, 0.34 if overcast else 0.13))
 
 
 ## A low, solid deck along the top with a scalloped underside, drifting slowly.

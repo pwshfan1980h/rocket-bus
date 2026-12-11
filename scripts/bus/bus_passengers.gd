@@ -110,7 +110,7 @@ func on_airborne(air_time: float, rocket_on: bool) -> void:
 		for r in riders:
 			if r.mood_time <= 0.0 or r.sprite.frame % 3 == Mood.IDLE:
 				_set_mood(r, Mood.CHEER if rocket_on and r.row % 2 == 0 else Mood.SHOCK, 0.3)
-		if not _air_quipped and air_time > 0.55:
+		if not _air_quipped and air_time > 0.55 and aboard_count() > 0:
 			_air_quipped = true
 			_quip(_riders_only().pick_random(), QUIPS.air.pick_random(), "air")
 

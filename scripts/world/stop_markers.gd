@@ -1,6 +1,6 @@
 class_name StopMarkers
 extends Node2D
-## Bus stops along a story road: a covered shelter on a raised kerb (bench, glass,
+## Bus stops along a delivery route: a covered shelter on a raised kerb (bench, glass,
 ## a lit ad, BUS STOP on the fascia) behind a low concrete pad in the road with
 ## the yellow box painted on it, a stop sign, and the people waiting there. Boarding walks them to the door; dropping off
 ## walks riders out of the door to the kerb, where they wave goodbye.
@@ -27,7 +27,7 @@ func _ready() -> void:
 		var s: Dictionary = terrain.stops[i]
 		var crowd: Array[Node2D] = []
 		var cx: float = (s.x0 + s.x1) / 2.0
-		for k in s.board:
+		for k in (0 if s.done else s.board):
 			var x: float = cx + 26 + k * 11  # by the bench
 			var who := _person(1 + (i * 3 + k) % 4, Vector2(x, _stand_y(x)))
 			crowd.append(who)

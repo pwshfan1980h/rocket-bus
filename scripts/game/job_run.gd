@@ -1,6 +1,6 @@
-class_name StoryRun
+class_name JobRun
 extends Node
-## The jobs on a story leg, run alongside the level: bus stops (stop in the box,
+## The jobs on a delivery route, run alongside the level: bus stops (stop in the box,
 ## hold the brake while people board or get off), the tow trailer (snaps on hard
 ## landings, re-hooks when you back up to it), the mudslide chase, and passenger
 ## requests. The level calls in from its own loop; this keeps level.gd about driving.
@@ -16,8 +16,6 @@ var trailer: Trailer
 var chase: Chase
 var markers: StopMarkers
 var requests: Array = []  # [{"who", "want", "tip", "state": "open" | "done" | "failed"}]
-var walked := 0  ## riders who quit this leg
-var lost_cargo := 0
 var _hold := 0.0
 var _busy := false  ## doors open
 var _hud_line: Label
@@ -25,15 +23,19 @@ var _ring: Control
 var _trailer_hint_cd := 0.0
 
 
-func setup(lvl: Node, leg: Dictionary) -> StoryRun:
+func setup(lvl: Node, job: Dictionary) -> JobRun:
 	level = lvl
-	def = leg
+	def = job
 	world = lvl.world
 	bus = lvl.bus
 	return self
 
 
 func _ready() -> void:
+	var saved: Dictionary = level._resume.get("job",{})
+	for i in world.terrain.stops.size():
+		if i in saved.get("done",[]):
+			world.terrain.stops[i].done = true
 	markers = StopMarkers.new().setup(world.terrain)
 	world.add_child(markers)
 	world.move_child(markers, bus.get_index())
@@ -57,7 +59,17 @@ func _ready() -> void:
 	for r in def.get("requests", []):
 		var req: Dictionary = r.duplicate()
 		req.state = "open"
+		if requests.size() < saved.get("requests",[]).size():
+			req.state = saved.requests[requests.size()]
 		requests.append(req)
+
+
+func checkpoint() -> Dictionary:
+	var done := []
+	for i in world.terrain.stops.size():
+		if world.terrain.stops[i].done: done.append(i)
+	return {"done":done, "requests":requests.map(func(r): return r.state)}
+
 
 
 ## Lines for the HUD (top left, under the gaps counter).
@@ -88,7 +100,6 @@ func step(delta: float) -> String:
 		var g := world.terrain.gap_at(trailer.body.global_position.x)
 		if not g.is_empty() and trailer.body.global_position.y > g.trigger_y:
 			trailer.lost = true
-			lost_cargo += 1
 			return "cargo"
 		if _trailer_hint_cd <= 0.0:
 			_trailer_hint_cd = 6.0
@@ -247,7 +258,7 @@ func _draw_ring() -> void:
 
 # --- Bot ----------------------------------------------------------------------
 
-## Adjusts the autopilot for story jobs: pull into stops and hold, fetch the trailer.
+## Adjusts the autopilot for jobs: pull into stops and hold, fetch the trailer.
 ## Returns the input to use, or {} to keep the bot's own.
 func bot_input() -> Dictionary:
 	if trailer and not trailer.attached and not trailer.lost:

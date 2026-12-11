@@ -38,7 +38,7 @@ func _ready() -> void:
 	border.position = card.position
 	border.size = card.size
 	add_child(border)
-	_text("LEG CLEAR" if data.get("story", false) else "STAGE CLEAR", Vector2(70, 28), 8, Color("#ff4aa8"), 340, HORIZONTAL_ALIGNMENT_CENTER)
+	_text("JOB CLEAR" if data.get("job", false) else "STAGE CLEAR", Vector2(70, 28), 8, Color("#ff4aa8"), 340, HORIZONTAL_ALIGNMENT_CENTER)
 	_text("%s  %s" % [data.code, data.title], Vector2(70, 38), 16, Color("#ffcc26"), 340, HORIZONTAL_ALIGNMENT_CENTER)
 	if data.comet:
 		_text("COMET EXIT  +2500", Vector2(70, 57), 8, Color("#ff9a2e"), 340, HORIZONTAL_ALIGNMENT_CENTER)
@@ -84,6 +84,9 @@ func _play() -> void:
 	tw.tween_interval(0.15)
 	_star_row(tw, "SPEED", data.speed, 164)
 	_star_row(tw, "TECHNIQUE", data.technique, 180)
+	_text("BONUS +%d"%(data.get("bonus",0)+data.get("tips",0)), Vector2(270,176),8,Color("#39ecd9"),128,HORIZONTAL_ALIGNMENT_RIGHT)
+	if data.get("unlocks",0) > 0:
+		_text("%d NEW IN GARAGE"%data.unlocks,Vector2(265,196),8,Color("#ffcc26"),133,HORIZONTAL_ALIGNMENT_RIGHT)
 	var score_l := _text("SCORE 0", Vector2(84, 196), 8, Color("#7dff6a"), 200, HORIZONTAL_ALIGNMENT_LEFT)
 	tw.tween_method(func(v: int): score_l.text = "SCORE %d" % v, 0, data.score, 0.8)
 	tw.tween_interval(0.2)
@@ -127,9 +130,7 @@ func _stamp_grade() -> void:
 func _menu() -> void:
 	_done = true
 	var entries := [["next", "NEXT LEVEL"], ["restart", "RETRY"], ["menu", "LEVEL SELECT"]]
-	if data.get("story", false):  # roguelike: no replays, onwards down the route
-		entries = [["story_next", "CONTINUE"]]
-	elif data.last:
+	if data.last:
 		entries = [["menu", "LEVEL SELECT"], ["restart", "RETRY"]]
 	var menu := MenuList.new().setup(entries, 8, 11)
 	menu.position = Vector2(240, 212)
