@@ -1,16 +1,85 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><title>ROCKET BUS — link preview</title>
+<html lang="en">
+<meta charset="utf-8">
+<title>Rocket Bus link preview</title>
 <style>
-*{box-sizing:border-box}html,body{margin:0;width:1200px;height:630px;overflow:hidden}
-body{background:#0c0d14;color:#f6f4ee;font-family:Arial,Helvetica,sans-serif}
-.art{position:absolute;inset:0 0 auto;height:415px;overflow:hidden;background:#13121a}
-.art img{position:absolute;max-width:none;width:1200px;left:0;top:-125px;image-rendering:pixelated}
-.art:after{content:'';position:absolute;inset:0;background:linear-gradient(0deg,#0c0d14 0%,transparent 34%)}
-.accent{position:absolute;left:52px;top:408px;width:54px;height:5px;background:#ffce29}
-.genre{position:absolute;left:52px;top:440px;font:700 16px monospace;letter-spacing:3px;color:#ffce29}
-h1{position:absolute;left:48px;top:461px;margin:0;font-size:82px;line-height:1.1;font-weight:900;letter-spacing:-2px}
-.tagline{position:absolute;left:52px;bottom:24px;font-size:23px;letter-spacing:.2px;color:#c1c2c9}
-.play{position:absolute;right:52px;bottom:29px;font:700 14px monospace;letter-spacing:2px;color:#ffce29}
-</style><div class="art"><img src="gameplay.png" alt="Rocket Bus: a yellow double-decker rocket bus crossing a colorful pixel-art desert."></div>
-<div class="accent"></div><div class="genre">ROCKET-POWERED STUNT DRIVING</div>
-<h1>ROCKET BUS</h1><div class="tagline">Time the rocket. Land it level.</div><div class="play">PLAY IN YOUR BROWSER ↗</div></html>
+  @font-face {
+    font-family: Arcade;
+    src: url("../assets/fonts/PressStart2P-Regular.ttf");
+  }
+  body {
+    margin: 0;
+    width: 1200px;
+    height: 630px;
+    overflow: hidden;
+    background: #34144c;
+  }
+  main {
+    position: relative;
+    top: 14px;
+    height: 616px;
+    background: url("../assets/depot/sunset.png") center top / 1200px 625px;
+  }
+  main::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 2px;
+    background: inherit;
+    transform-origin: bottom;
+    transform: scaleY(8);
+  }
+  .bus {
+    position: absolute;
+    left: 150px;
+    top: 238px;
+    width: 636px;
+    filter: drop-shadow(0 8px 2px #2e0b3a72);
+  }
+  .jet {
+    position: absolute;
+    left: 24px;
+    top: 398px;
+    filter: drop-shadow(0 0 12px #44faff);
+  }
+  .sign {
+    position: absolute;
+    left: 874px;
+    top: 177px;
+    width: 280px;
+    color: #fff2cb;
+    font: 25px/54px Arcade, monospace;
+    text-align: center;
+  }
+  .sign div:nth-child(1) { transform: rotate(-3deg); }
+  .sign div:nth-child(2) { transform: rotate(-2deg); }
+  .sign div:nth-child(3) { transform: rotate(-1deg); }
+  .play {
+    margin-top: 3px;
+    background: #ffcc27;
+    color: #29102e;
+    font: 32px/48px Arcade, monospace;
+    box-shadow: inset 0 3px #fff180;
+  }
+  .play::before {
+    content: "";
+    display: inline-block;
+    border: 14px solid transparent;
+    border-left: 18px solid;
+  }
+</style>
+<main>
+  <svg class="jet" width="170" height="78" viewBox="0 0 192 98" aria-hidden="true">
+    <path fill="#008ffa" d="M192 0 0 47l192 51Z"/>
+    <path fill="#31faff" d="M192 10 40 47l152 41Z"/>
+    <path fill="#ffffe2" d="M192 23 77 47l115 28Z"/>
+  </svg>
+  <img class="bus" src="../assets/depot/coach.png" alt="Yellow Route 99 bus firing its rocket at sunset">
+  <div class="sign">
+    <div>32 ROUTES</div>
+    <div>8 REGIONS</div>
+    <div>7 JOBS</div>
+    <div class="play">PLAY</div>
+  </div>
+</main>
+</html>

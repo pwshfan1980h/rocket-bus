@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Add crawler-readable link cards to an exported site, without running the game."""
 import argparse
+import hashlib
 import html
 from html.parser import HTMLParser
 import json
@@ -35,7 +36,9 @@ def prepare(output):
     url = data['url']
     if not url.startswith('https://') or not url.endswith('/'):
         raise ValueError('The canonical URL must be an absolute HTTPS URL ending in /')
-    image_url = url + 'preview.png'
+    # Give link crawlers a fresh image URL whenever the artwork changes.
+    image_name = f'preview-{hashlib.sha256(image_bytes).hexdigest()[:12]}.png'
+    image_url = url + image_name
     tags = {
         'description': data['description'],
         'theme-color': data['color'],
@@ -72,6 +75,7 @@ def prepare(output):
     for key, value in tags.items():
         if check.tags.get(key) != [value]:
             raise ValueError(f'Missing or duplicate preview metadata: {key}')
+    shutil.copyfile(source_image, output / image_name)
     shutil.copyfile(source_image, output / 'preview.png')
     page.write_text(document)
     print(f'Prepared and verified {data["title"]}: {image_url}')
