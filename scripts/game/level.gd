@@ -938,6 +938,7 @@ func _build_hud() -> void:
 	layer.add_child(_rush)
 	var minimap := Minimap.new().setup(world, bus)
 	minimap.job = _job
+	minimap.events = events
 	minimap.position = Vector2(156, 5)
 	layer.add_child(minimap)
 	_hud.riders = _label(layer, "", Vector2(8, 32), 8, Color("#ff9ad2"), 2)
@@ -1045,18 +1046,7 @@ func _panel(title: String, color: Color, box_h := 178.0) -> Control:
 	dim.size = Vector2(480, 270)
 	root.add_child(dim)
 	var top := roundf((270.0 - box_h) * 0.5)
-	var box := ColorRect.new()
-	box.color = Color(0.1, 0.05, 0.16, 0.95)
-	box.position = Vector2(110, top)
-	box.size = Vector2(260, box_h)
-	root.add_child(box)
-	var border := ReferenceRect.new()
-	border.border_color = color
-	border.border_width = 2
-	border.editor_only = false
-	border.position = box.position
-	border.size = box.size
-	root.add_child(border)
+	UiKit.panel(root, Rect2(110, top, 260, box_h), color)
 	var t := _label(root, title, Vector2(110, top + 10), 16, color, 4)
 	t.size.x = 260
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

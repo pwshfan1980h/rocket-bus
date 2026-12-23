@@ -18,6 +18,7 @@ var terrain: Terrain
 var world: World
 var bus: Bus
 var job: JobRun  ## optional: stops, trailer and mudslide on delivery jobs
+var events: RouteEvents  ## optional: the avalanche on stunt routes
 var _time := 0.0
 
 
@@ -40,6 +41,16 @@ func _gas_can(p: Vector2) -> void:
 	draw_rect(Rect2(p.x - 2, p.y - 7, 5, 6), Color("#ff4040"))
 	draw_rect(Rect2(p.x - 1, p.y - 8, 2, 1), Color("#d8d8e0"))
 	draw_rect(Rect2(p.x + 1, p.y - 8, 2, 1), Color("#303038"))
+
+
+## A wall of mud or snow closing in from the left.
+func _front(front: float, x0: float, span: float, col: Color) -> void:
+	if front <= x0:
+		return
+	var w := (minf(front, x0 + span) - x0) * W / span
+	draw_rect(Rect2(0, 0, w, H), Color(col, 0.4))
+	for k in int(H / 3.0):
+		draw_rect(Rect2(w - 1 - (k % 2) * 2, k * 3, 3, 3), col)
 
 
 func _draw() -> void:
@@ -105,10 +116,10 @@ func _draw() -> void:
 		draw_rect(Rect2(p.x - 3, p.y - 8, 7, 2), Color("#3a7af0"))  # the shelter roof
 		draw_rect(Rect2(p.x - 3, p.y - 6, 1, 5), Color("#9a9aa8"))
 		draw_rect(Rect2(p.x + 3, p.y - 6, 1, 5), Color("#9a9aa8"))
-	if job and job.chase and job.chase.running and job.chase.front > x0:  # the mudslide
-		var fx: float = minf(job.chase.front, x0 + span)
-		draw_rect(Rect2(0, 0, (fx - x0) * sx, H), Color(0.45, 0.28, 0.12, 0.55))
-		draw_rect(Rect2((fx - x0) * sx - 1, 0, 2, H), Color("#8a5a2a"))
+	if job and job.chase and job.chase.running:
+		_front(job.chase.front, x0, span, Color("#8a5a2a"))
+	elif events and events.front != -INF:
+		_front(events.front, x0, span, Color("#b7ebff"))
 	if job and job.trailer and not job.trailer.attached and not job.trailer.lost \
 			and is_instance_valid(job.trailer.body):  # a dropped trailer: go back for it
 		var tp: Vector2 = to_screen.call(job.trailer.body.global_position.x, job.trailer.body.global_position.y + 20)

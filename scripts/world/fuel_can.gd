@@ -51,13 +51,20 @@ func _on_body(body: Node) -> void:
 
 
 func _draw() -> void:
-	var y := sin(_time * 3.0) * 2.0
+	var y := roundf(sin(_time * 3.0) * 2.0)
 	var body := Color("#e03030")
-	draw_rect(Rect2(-5, -7 + y, 10, 13), body)
-	draw_rect(Rect2(-5, -7 + y, 10, 1), body.lightened(0.3))
-	draw_rect(Rect2(-3, -10 + y, 4, 3), Color("#c8c8d0"))  # spout
-	draw_rect(Rect2(1, -9 + y, 3, 2), Color("#303038"))  # handle
-	draw_line(Vector2(-4, -5 + y), Vector2(4, 4 + y), body.darkened(0.3), 1.0)  # embossed X
-	draw_line(Vector2(4, -5 + y), Vector2(-4, 4 + y), body.darkened(0.3), 1.0)
+	var ink := Color("#3a0a1c")
 	var ring := 0.5 + 0.5 * sin(_time * 4.0)
-	draw_arc(Vector2(0, y), 11 + ring * 2, 0, TAU, 16, Color(1, 0.9, 0.4, 0.5 * ring), 1.0)
+	draw_circle(Vector2(0, y), 14 + ring * 2, Color(1, 0.55, 0.25, 0.07 + 0.06 * ring))
+	draw_arc(Vector2(0, y), 13 + ring * 2, 0, TAU, 20, Color(1, 0.9, 0.4, 0.25 + 0.4 * ring), 1.0)
+	draw_rect(Rect2(-7, -8 + y, 14, 16), ink)
+	draw_rect(Rect2(-5, -12 + y, 11, 5), ink)
+	draw_rect(Rect2(-6, -7 + y, 12, 14), body)
+	draw_rect(Rect2(-6, -7 + y, 2, 14), body.lightened(0.35))
+	draw_rect(Rect2(4, -7 + y, 2, 14), body.darkened(0.3))
+	draw_rect(Rect2(-6, -7 + y, 12, 1), body.lightened(0.5))
+	draw_rect(Rect2(-4, -11 + y, 3, 4), Color("#ffcc26"))  # cap
+	draw_rect(Rect2(0, -11 + y, 5, 1), body.lightened(0.2))  # handle
+	draw_rect(Rect2(4, -11 + y, 1, 4), body)
+	for k in 4:  # a flame stencilled on the side
+		draw_rect(Rect2(-k * 0.5 - 0.5, -4 + k * 2 + y, 1 + k, 2), Color("#ffd86a") if k > 1 else Color("#fff0c0"))

@@ -48,9 +48,22 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
+## Index of the first blade at or past x (binary search).
+func _first_from(x: float) -> int:
+	var low := 0
+	var high := _blades.size()
+	while low < high:
+		var mid := (low + high) / 2
+		if _blades[mid].x < x:
+			low = mid + 1
+		else:
+			high = mid
+	return low
+
+
 func _draw() -> void:
 	var cam := get_viewport().get_camera_2d()
-	if cam == null:
+	if cam == null or _blades.is_empty():
 		return
 	var cx := cam.get_screen_center_position().x
 	var bx := INF
@@ -60,9 +73,11 @@ func _draw() -> void:
 		bx = bus.chassis.global_position.x
 		by = bus.chassis.global_position.y
 		bvx = bus.chassis.linear_velocity.x
-	for b in _blades:
-		if absf(b.x - cx) > 470:
-			continue
+	# Blades run left to right (give or take a tuft), so jump to the first one in view.
+	for i in range(_first_from(cx - 480.0), _blades.size()):
+		var b := _blades[i]
+		if b.x > cx + 480.0:
+			break
 		var sway := sin(_time * 2.2 + b.x * 0.13) * 0.35 * _wind + 0.15 * _wind
 		var dx := b.x - bx
 		if absf(dx) < 70 and absf(b.y - by) < 60:

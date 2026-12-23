@@ -13,7 +13,7 @@ var _copies: Array[Node2D] = []
 var _camera: Camera2D
 var _overlay: CanvasLayer
 var _bar: ColorRect
-var _mirror := false
+var _inverted := false
 
 
 func _ready() -> void:
@@ -95,9 +95,9 @@ func play() -> void:
 	level.world.shadow.hide()
 	if level._job and level._job.trailer:
 		level._job.trailer.hide()
-	if level.events and level.events.mirror:
-		_mirror = level.events.mirror.visible
-		level.events.mirror.hide()
+	if level.events and level.events.inversion:
+		_inverted = level.events.inversion.visible
+		level.events.inversion.hide()
 	_camera.enabled = true
 	_camera.make_current()
 	_overlay.show()
@@ -176,8 +176,8 @@ func stop() -> void:
 	playing = false
 	_camera.enabled = false
 	level.world.camera.make_current()
-	if _mirror:
-		level.events.mirror.show()
+	if _inverted:
+		level.events.inversion.show()
 	level._end_panel._menu.active = true
 	level._hud.layer.show()
 	level.world.shadow.show()

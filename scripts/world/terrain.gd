@@ -165,11 +165,7 @@ func set_wet(on: bool) -> void:
 func surface_y(x: float) -> float:
 	for isl in islands:
 		if x >= isl.x0 and x <= isl.x1:
-			var pts: PackedVector2Array = isl.pts
-			for i in pts.size() - 1:
-				if x <= pts[i + 1].x:
-					var t := (x - pts[i].x) / maxf(0.001, pts[i + 1].x - pts[i].x)
-					return lerpf(pts[i].y, pts[i + 1].y, t)
+			return _line_y(isl.pts, x)
 	return NAN
 
 
@@ -230,7 +226,6 @@ func _build_nodes() -> void:
 	var g: Dictionary = biome.ground
 	var gaps_node := Node2D.new()
 	gaps_node.name = "Gaps"
-	gaps_node.draw.connect(_draw_gap_walls.bind(gaps_node))
 	add_child(gaps_node)
 	for gap in gaps:
 		if gap.kind in LIQUIDS:
@@ -244,6 +239,7 @@ func _build_nodes() -> void:
 		mat.set_shader_parameter("c%d" % i, Color(g.body[i % g.body.size()]))
 	mat.set_shader_parameter("depth_start", road_bottom + 40.0)
 	_bind_soil(mat, g)
+	_far_walls(gaps_node, mat)
 	var surface_mat := _surface_material(g.surface)
 	_surface_mat = surface_mat
 	var phys := PhysicsMaterial.new()
@@ -479,21 +475,31 @@ func _draw_ramp(n: Node2D, r: Dictionary) -> void:
 		n.draw_rect(Rect2(r.lip_x - 4, y + 3, 4, 3), Color("#1a1420"))
 
 
-func _draw_gap_walls(node: Node2D) -> void:
+## The far side of each gap: the ground's own strata, set back in shadow, with a
+## ragged top edge so it doesn't read as a cut-out.
+func _far_walls(parent: Node2D, ground_mat: ShaderMaterial) -> void:
 	if biome.get("floating", false):
 		return  # nothing between floating islands but the void
-	var g: Dictionary = biome.ground
 	for gap in gaps:
-		# The far canyon wall starts below the LOWER side, so drop-offs still show scenery above.
+		# It starts below the LOWER side, so drop-offs still show scenery above.
 		var top := maxf(gap.road_y, gap.land_y) + 14.0
-		var far := Color(g.body[1]).darkened(0.6)
-		node.draw_rect(Rect2(gap.x0, top, gap.x1 - gap.x0, road_bottom + DEPTH - top), far)
-		for k in 8:  # fade into the abyss
-			var y := top + 30 + k * 24
-			node.draw_rect(Rect2(gap.x0, y, gap.x1 - gap.x0, 24), Color(0, 0, 0, 0.12 * (k + 1)))
-		for k in int((gap.x1 - gap.x0) / 10):  # jagged far-wall highlights
-			var x: float = gap.x0 + k * 10 + 3
-			node.draw_rect(Rect2(x, top + (k * 13) % 30, 2, 18), far.lightened(0.12))
+		var mat: ShaderMaterial = ground_mat.duplicate()
+		mat.set_shader_parameter("has_surf", false)
+		mat.set_shader_parameter("depth_start", top + 60.0)
+		mat.set_shader_parameter("dim", 0.56)
+		var poly := PackedVector2Array()
+		var x: float = gap.x0
+		while x < gap.x1:
+			var y := top + float((int(x / 14.0) * 37) % 13)
+			poly.append(Vector2(x, y))
+			x = minf(x + 14.0, gap.x1)
+			poly.append(Vector2(x, y))
+		poly.append(Vector2(gap.x1, road_bottom + DEPTH))
+		poly.append(Vector2(gap.x0, road_bottom + DEPTH))
+		var wall := Polygon2D.new()
+		wall.polygon = poly
+		wall.material = mat
+		parent.add_child(wall)
 
 
 func _ground_line_cache(z: Dictionary) -> PackedVector2Array:
@@ -503,12 +509,15 @@ func _ground_line_cache(z: Dictionary) -> PackedVector2Array:
 	return PackedVector2Array([Vector2(z.x0, 0), Vector2(z.x1, 0)])
 
 
+## Height of a left-to-right line at x. Binary search: the minimap, weather and shadow
+## ask for hundreds of these a frame.
 func _line_y(line: PackedVector2Array, x: float) -> float:
-	for i in line.size() - 1:
-		if x <= line[i + 1].x:
-			var t := (x - line[i].x) / maxf(0.001, line[i + 1].x - line[i].x)
-			return lerpf(line[i].y, line[i + 1].y, t)
-	return line[-1].y
+	var i := maxi(line.bsearch(Vector2(x, -INF)), 1)
+	if i >= line.size():
+		return line[-1].y
+	var a := line[i - 1]
+	var b := line[i]
+	return lerpf(a.y, b.y, (x - a.x) / maxf(0.001, b.x - a.x))
 
 
 ## Occasional rails at the far edge leave the wheel contact line unobstructed.

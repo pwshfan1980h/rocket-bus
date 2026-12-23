@@ -1,9 +1,9 @@
 extends Node2D
 ## Preview even locked parts. Only equipped parts persist or travel to the track.
-const GOLD := Color("#ffca24")
-const TEAL := Color("#43f4d6")
+const GOLD := UiKit.GOLD
+const TEAL := UiKit.MINT
 const INK := Color("#160e26")
-const PINK := Color("#ff498e")
+const PINK := UiKit.PINK
 var row := 0
 var draft := GameState.kit.duplicate()
 var art := Node2D.new()
@@ -137,15 +137,7 @@ func _label(x: int, y: int, t: String, c: Color, fs := 8) -> void:
 
 func _paint() -> void:
 	art.draw_rect(Rect2(0, 0, 480, 270), INK)
-	for i in 13:
-		art.draw_rect(Rect2(9, 42 + i * 11, 247, 10), Color("#2f2345").lerp(Color("#614066"), float(i) / 13))
-	for x in [18, 242]:
-		art.draw_rect(Rect2(x, 43, 6, 143), Color("#231a32"))
-		art.draw_rect(Rect2(x, 49, 3, 90), PINK)
-	for i in 16:
-		art.draw_rect(Rect2(10 + i * 15, 189, 9, 4), GOLD if i % 2 else Color("#493448"))
-	art.draw_rect(Rect2(10, 185, 245, 3), TEAL)
-	art.draw_rect(Rect2(42, 49, 177, 3), Color("#ffe7cf"))
+	_draw_bay()
 	_draw_stats()
 	_label(11, 26, "GARAGE", GOLD, 16)
 	_label(123, 25, "/ ROUTE 99", PINK)
@@ -156,7 +148,7 @@ func _paint() -> void:
 		var v: Array = Fleet.PARTS[i][draft[i]]
 		var equipped: bool = draft[i] == GameState.kit[i]
 		var ink := INK if sel else Color("#ffeaca")
-		art.draw_rect(Rect2(266, 42 + i * 23, 207, 21), GOLD if sel else Color("#302040"))
+		UiKit.plate(art, Rect2(268, 44 + i * 23, 203, 17), Color("#fff0a8") if sel else UiKit.METAL, GOLD if sel else UiKit.INK)
 		if equipped:
 			art.draw_rect(Rect2(268, 49 + i * 23, 2, 7), INK if sel else TEAL)
 		_label(274, 56 + i * 23, Fleet.NAMES[i], INK if sel else TEAL)
@@ -167,7 +159,7 @@ func _paint() -> void:
 	if row >= 6:
 		var id: int = draft[row]
 		var frame := int(time * 4) % 3
-		art.draw_rect(Rect2(99, 55, 71, 31), INK)
+		UiKit.plate(art, Rect2(100, 56, 69, 29), GOLD)
 		_label(107, 75, Fleet.CREW[id][0], GOLD)
 		if id == 1:
 			art.draw_texture_rect_region(Bus.TEX_DOG, Rect2(145, 63, 22, 17), Rect2(12 * frame, 0, 12, 9))
@@ -188,6 +180,76 @@ func _paint() -> void:
 	_label(10, 261, "ESC BACK", Color.WHITE)
 	_label(98, 261, "W/S ROW   A/D PART   ENTER FIT", TEAL)
 	_label(355, 261, "T TEST TRACK", GOLD)
+
+
+## The service bay: brick, a roller door, a tool board, shelves and a strip light.
+func _draw_bay() -> void:
+	var box := Rect2(10, 43, 245, 144)
+	UiKit.plate(art, box, UiKit.METAL, Color("#2a1e3c"))
+	for y in 18:  # brick courses
+		for x in 17:
+			var bx := 10.0 + x * 16 - (y % 2) * 8
+			var r := Rect2(bx, 43 + y * 8, 15, 7).intersection(box)
+			var n := fposmod(sin(x * 12.9 + y * 78.2) * 43758.5, 1.0)
+			if r.has_area():
+				art.draw_rect(r, Color("#3b2a4e").lerp(Color("#553a5c"), n * 0.6 + y * 0.02))
+				art.draw_rect(Rect2(r.position, Vector2(r.size.x, 1)), Color(1, 0.85, 1, 0.07))
+	for i in 14:  # roller door behind the bus
+		art.draw_rect(Rect2(62, 60 + i * 9, 142, 9), Color("#4a4060") if i % 2 else Color("#443a5a"))
+		art.draw_rect(Rect2(62, 60 + i * 9, 142, 1), Color("#6e6088"))
+		art.draw_rect(Rect2(62, 68 + i * 9, 142, 1), Color("#2c2440"))
+	for x in [58, 204]:
+		art.draw_rect(Rect2(x, 56, 4, 130), Color("#231a32"))
+		art.draw_rect(Rect2(x, 56, 1, 130), PINK)
+	art.draw_rect(Rect2(58, 54, 150, 5), Color("#231a32"))
+	# Tool board, left.
+	art.draw_rect(Rect2(17, 74, 34, 40), Color("#6a4632"))
+	art.draw_rect(Rect2(17, 74, 34, 1), Color("#a8744e"))
+	for y in 6:
+		for x in 5:
+			art.draw_rect(Rect2(20 + x * 7, 77 + y * 6, 1, 1), Color("#3a2418"))
+	var steel := Color("#c4bcd0")
+	art.draw_rect(Rect2(22, 82, 2, 16), steel)  # spanner
+	art.draw_rect(Rect2(20, 80, 2, 4), steel)
+	art.draw_rect(Rect2(24, 80, 2, 4), steel)
+	art.draw_rect(Rect2(32, 80, 8, 4), Color("#ff7a3a"))  # hammer
+	art.draw_rect(Rect2(35, 84, 2, 14), Color("#c89a68"))
+	art.draw_rect(Rect2(45, 80, 2, 8), TEAL)  # screwdriver
+	art.draw_rect(Rect2(45, 88, 2, 10), steel)
+	# Spare tyres, left floor.
+	for k in 3:
+		var c := Vector2(33, 178 - k * 11)
+		art.draw_rect(Rect2(c.x - 17, c.y - 4, 34, 10), Color("#17121f"))
+		art.draw_rect(Rect2(c.x - 15, c.y - 4, 30, 1), Color("#4e4460"))
+		for t in 8:
+			art.draw_rect(Rect2(c.x - 15 + t * 4, c.y, 2, 4), Color("#2c2438"))
+	# Shelves, right.
+	for y in [92, 122]:
+		art.draw_rect(Rect2(213, y, 38, 3), Color("#8a5a48"))
+		art.draw_rect(Rect2(213, y, 38, 1), Color("#c08a68"))
+	for k in 4:
+		var col: Color = [GOLD, PINK, TEAL, Color("#8a7cff")][k]
+		art.draw_rect(Rect2(215 + k * 9, 82, 7, 10), col.darkened(0.25))
+		art.draw_rect(Rect2(215 + k * 9, 82, 2, 10), col)
+		art.draw_rect(Rect2(215 + k * 9, 85, 7, 3), Color("#f4ead8"))
+	art.draw_rect(Rect2(215, 109, 16, 13), Color("#c03a3a"))
+	art.draw_rect(Rect2(215, 113, 16, 1), Color("#701c28"))
+	art.draw_rect(Rect2(220, 107, 6, 2), steel)
+	art.draw_rect(Rect2(235, 106, 13, 16), Color("#a87a4a"))
+	art.draw_rect(Rect2(240, 106, 3, 16), Color("#d8b078"))
+	# Strip light and its cone.
+	for x in [88, 176]:
+		art.draw_rect(Rect2(x, 43, 1, 5), Color("#1c1027"))
+	art.draw_colored_polygon(
+		PackedVector2Array([Vector2(74, 51), Vector2(192, 51), Vector2(236, 186), Vector2(30, 186)]), Color(1, 0.9, 0.7, 0.07)
+	)
+	art.draw_rect(Rect2(70, 47, 126, 3), Color("#241a34"))
+	art.draw_rect(Rect2(72, 50, 122, 2), Color("#fff0d0"))
+	# Floor: hazard line, then the lift's edge.
+	art.draw_rect(Rect2(10, 184, 245, 3), TEAL)
+	art.draw_rect(Rect2(10, 187, 245, 7), Color("#1c1428"))
+	for i in 16:
+		art.draw_rect(Rect2(10 + i * 15, 189, 9, 4), GOLD if i % 2 else Color("#493448"))
 
 
 func _draw_stats() -> void:

@@ -137,3 +137,30 @@ The bot sweeps before and after are in `bot-before.txt` and `bot-after.txt`:
   So it's about node allocation and joint order, not the speech change. The
   hitch is worth hardening, for example by hooking the canoe in a way that doesn't
   nearly stop the bus, but that's gameplay and out of scope here.
+
+## December pass: one level of detail everywhere
+
+The painted panoramas arrived after the pass above and outclassed what sat in front of
+them. This pass brings the rest up to the same pixel grid.
+
+- **Rear view removed.** The chase and cab views were already gone, but a rear-view inset
+  still popped up during hazards. A plate under the clock now names the hazard
+  and its distance, and the minimap shows the avalanche closing in like the mudslide.
+- **One UI frame.** `scripts/ui/ui_kit.gd` draws every plate and holds the shared colours:
+  HUD, job list, level select, garage, pause, score card and field guide. Level select
+  also shows each route's elevation profile.
+- **Foothills.** `foothills.gdshader` draws strata, dune ripples, lit rock faces, rows of
+  conifers, leaf canopy or craters onto the old flat silhouettes. City gets a harbour with
+  reflections. Borderworld islands get moss, roots and shards.
+- **Weather decks.** Clouds are solid and hang from the top of the sky. The translucent
+  fair-weather clouds that smeared over the mountains are gone.
+- **Foreground.** Silhouettes have structure and a rim of sky light, and stay out of the
+  band of the screen where the bus drives.
+- **Shadow, landing ring and dust.** The shadow lies on the road deck and bends with it,
+  the landing ring tilts with the slope, and wheel dust is pixel billows.
+- **Props and hazards.** Redrawn trains, trestles, cable cars, slabs, boulders, falls,
+  geysers, avalanche, fuel cans and roadside props, plus one new prop per world
+  except Borderworld.
+- **Gaps.** The far canyon wall uses the terrain shader in shadow instead of a flat fill.
+- **Wet roads.** The rain branch of `road_surface.gdshader` repainted the dry deck over
+  the wet one. It now stays dark with a sheen.

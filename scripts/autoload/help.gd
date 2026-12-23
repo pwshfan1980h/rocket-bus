@@ -168,18 +168,7 @@ func _build() -> void:
 	dim.color = Color(0.03, 0.01, 0.06, 0.75)
 	dim.size = _root.size
 	_root.add_child(dim)
-	var card := ColorRect.new()
-	card.color = Color(0.1, 0.05, 0.16, 0.97)
-	card.position = Vector2(14, 14)
-	card.size = Vector2(452, 242)
-	_root.add_child(card)
-	var border := ReferenceRect.new()
-	border.border_color = Color("#3cf0dc")
-	border.border_width = 2
-	border.editor_only = false
-	border.position = card.position
-	border.size = card.size
-	_root.add_child(border)
+	UiKit.panel(_root, Rect2(14, 14, 452, 242), UiKit.MINT)
 	_label("HELP", Vector2(24, 22), 8, Color("#ff4aa8"))
 	_title = _label("", Vector2(24, 36), 16, Color("#ffcc26"))
 	_body = _label("", Vector2(24, 62), 8, Color("#e8f4ff"))
@@ -219,7 +208,7 @@ const INK := Color("#e8f4ff")
 
 func _draw_art() -> void:
 	var a := _art
-	a.draw_rect(Rect2(Vector2.ZERO, a.size), Color(0, 0, 0, 0.25))
+	UiKit.plate(a, Rect2(Vector2.ZERO, a.size))
 	var t := _time
 	match PAGES[_page].id:
 		"basics":

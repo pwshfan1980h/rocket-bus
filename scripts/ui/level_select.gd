@@ -4,9 +4,9 @@ extends Control
 
 const WORLD_BIOMES := ["desert","city", "jungle", "mountain", "snow", "volcano", "moon", "border"]
 const WORLD_SHORT := ["DESERT","CITY","JUNGLE","MTNS","SNOW","LAVA","MOON","BORDER"]
-const GOLD := Color("#ffcc26")
-const CYAN := Color("#3cf0dc")
-const PINK := Color("#ff4aa8")
+const GOLD := UiKit.GOLD
+const CYAN := UiKit.MINT
+const PINK := UiKit.PINK
 
 var _world := 0
 var _row := 0
@@ -15,6 +15,8 @@ var _backdrop: Node2D
 var _backdrop_biome := ""
 var _grade_rect: ColorRect
 var _art: Control
+var _profile: Array = []  # [from, to, gap kind or ""] per segment of the selected route
+var _profile_title := ""
 var _active := true
 var _time := 0.0
 
@@ -198,8 +200,7 @@ func _draw_ui() -> void:
 	# Header
 	_art.draw_string(font, Vector2(18, 24), "ARCADE", HORIZONTAL_ALIGNMENT_LEFT, 200, 16, GOLD)
 	if GameState.has_new_unlocks():
-		_art.draw_rect(Rect2(150, 10, 114, 15), Color("#261538e0"))
-		_art.draw_rect(Rect2(150, 10, 114, 15), GOLD, false, 1.0)
+		UiKit.plate(_art, Rect2(151, 11, 112, 13), GOLD)
 		_art.draw_string(font, Vector2(150, 21), "GARAGE NEW!", HORIZONTAL_ALIGNMENT_CENTER, 114, 8, GOLD)
 	var stars_txt := "STARS %d/%d" % [GameState.total_stars(), Levels.count() * 3]
 	_art.draw_string(font, Vector2(260, 22), stars_txt, HORIZONTAL_ALIGNMENT_RIGHT, 202, 8, GOLD)
@@ -213,11 +214,9 @@ func _draw_ui() -> void:
 		for li in w_lvls:
 			if GameState.grades.has(li):
 				w_cleared += 1
-		var bg := Color(0.18, 0.08, 0.26, 0.95) if sel else Color(0.08, 0.04, 0.14, 0.78)
-		_art.draw_rect(r, bg)
-		_art.draw_rect(r, GOLD if sel else Color(1, 1, 1, 0.22), false, 1.5 if sel else 1.0)
+		UiKit.plate(_art, r.grow(-2), GOLD if sel else UiKit.METAL, Color("#3a1c4a") if sel else UiKit.INK)
 		if w_cleared == w_lvls.size() and w_lvls.size() > 0:
-			_art.draw_rect(Rect2(r.position.x + 2, r.end.y - 3, r.size.x - 4, 2), Color("#7dff6a"))
+			_art.draw_rect(Rect2(r.position.x + 3, r.end.y - 4, r.size.x - 6, 2), Color("#7dff6a"))
 		_art.draw_string(font, Vector2(r.position.x, r.position.y + 11), WORLD_SHORT[i],
 				HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 8, GOLD if sel else Color(1, 1, 1, 0.65))
 
@@ -228,11 +227,11 @@ func _draw_ui() -> void:
 		var r := _card_rect(i)
 		var sel := i == _row
 		var ink := Color("#170e25") if sel else Color("#fff0d9")
-		_art.draw_rect(r, GOLD if sel else Color("#160d27e8"))
+		UiKit.plate(_art, r.grow(-1), Color("#fff0a8") if sel else UiKit.METAL, GOLD if sel else UiKit.INK)
 		var x := r.position.x
 		var y := r.position.y + 15
 		var is_job := info.has("job")
-		_art.draw_rect(Rect2(x,y-15,3,22),PINK if is_job else CYAN)
+		_art.draw_rect(Rect2(x + 1, y - 14, 3, 20), PINK if is_job else CYAN)
 		_art.draw_string(font, Vector2(x+10,y), "JOB" if is_job else Levels.code(idx), HORIZONTAL_ALIGNMENT_LEFT, 32,8,ink if sel else (PINK if is_job else CYAN))
 		_art.draw_string(font,Vector2(x+46,y),info.title,HORIZONTAL_ALIGNMENT_LEFT,150,8,ink)
 		for j in 3:
@@ -240,8 +239,7 @@ func _draw_ui() -> void:
 	var current: int = lvls[_row]
 	var data := Levels.get_level(current)
 	var job := data.has("job")
-	_art.draw_rect(Rect2(283,64,182,172),Color("#190f29ee"))
-	_art.draw_rect(Rect2(283,64,182,3),PINK if job else CYAN)
+	UiKit.plate(_art, Rect2(284, 65, 180, 170), PINK if job else CYAN)
 	_art.draw_string(font,Vector2(294,83),("JOB   " if job else "STUNT ")+Levels.code(current),HORIZONTAL_ALIGNMENT_LEFT,-1,8,PINK if job else CYAN)
 	_art.draw_string(font,Vector2(294,103),data.title,HORIZONTAL_ALIGNMENT_LEFT,-1,8,Color.WHITE)
 	var tags: Array = data.tags if job else Array(data.tags[0].split(" / "))
@@ -266,12 +264,45 @@ func _draw_ui() -> void:
 		"GRADE  " + GameState.grades.get(current, "--"),
 	]
 	for i in details.size():
-		_art.draw_string(font, Vector2(294, 156 + i * 15), details[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("#fce7cf") if i < 2 else CYAN)
+		_art.draw_string(font, Vector2(294, 152 + i * 14), details[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("#fce7cf") if i < 2 else CYAN)
+
+	_draw_profile(Rect2(294, 221, 160, 11), data)
 
 	# Footer
 	_art.draw_string(font, Vector2(18, 258), "ESC BACK", HORIZONTAL_ALIGNMENT_LEFT, 100, 8, Color(1, 1, 1, 0.55))
 	_art.draw_string(font, Vector2(120, 258), "A/D WORLD   W/S LEVEL   ENTER PLAY",
 			HORIZONTAL_ALIGNMENT_RIGHT, 342, 8, Color(1, 1, 1, 0.45))
+
+
+## The route's elevation in miniature: hills, gaps and what's in them.
+func _draw_profile(box: Rect2, data: Dictionary) -> void:
+	if _profile_title != data.title:
+		_profile_title = data.title
+		_profile.clear()
+		var at := Vector2.ZERO
+		for seg in data.segments:
+			var to := at + Vector2(seg.get("len", 0.0), seg.get("dy", 0.0))
+			_profile.append([at, to, seg.get("kind", "") if seg.t == "gap" else ""])
+			at = to
+	var low := -INF
+	var high := INF
+	for s in _profile:
+		low = maxf(low, s[1].y)
+		high = minf(high, s[1].y)
+	var span: float = _profile.back()[1].x
+	for i in int(box.size.x):
+		var x := i / box.size.x * span
+		for s in _profile:
+			if x < s[0].x or x > s[1].x:
+				continue
+			var y := lerpf(s[0].y, s[1].y, (x - s[0].x) / maxf(1.0, s[1].x - s[0].x))
+			var top := box.position.y + roundf((y - high) / maxf(1.0, low - high) * (box.size.y - 4))
+			if s[2] == "":
+				_art.draw_rect(Rect2(box.position.x + i, top, 1, box.end.y - top), Color("#5a3f66"))
+				_art.draw_rect(Rect2(box.position.x + i, top, 1, 1), Color("#e8d8c8"))
+			elif s[2] != "chasm":
+				_art.draw_rect(Rect2(box.position.x + i, box.end.y - 3, 1, 3), Minimap.GAP_COLORS.get(s[2], CYAN))
+			break
 
 
 func _draw_star(at: Vector2, filled: bool) -> void:

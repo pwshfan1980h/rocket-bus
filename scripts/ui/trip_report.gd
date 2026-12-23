@@ -26,29 +26,12 @@ func _ready() -> void:
 	dim.color = Color(0.05, 0.02, 0.08, 0.55)
 	dim.size = size
 	add_child(dim)
-	var card := ColorRect.new()
-	card.color = Color(0.1, 0.05, 0.16, 0.96)
-	card.position = Vector2(70, 20)
-	card.size = Vector2(340, 232)
-	add_child(card)
-	var border := ReferenceRect.new()
-	border.border_color = Color("#ffcc26")
-	border.border_width = 2
-	border.editor_only = false
-	border.position = card.position
-	border.size = card.size
-	add_child(border)
+	UiKit.panel(self, Rect2(70, 20, 340, 232), UiKit.GOLD)
 	_text("JOB CLEAR" if data.get("job", false) else "STAGE CLEAR", Vector2(70, 28), 8, Color("#ff4aa8"), 340, HORIZONTAL_ALIGNMENT_CENTER)
 	_text("%s  %s" % [data.code, data.title], Vector2(70, 38), 16, Color("#ffcc26"), 340, HORIZONTAL_ALIGNMENT_CENTER)
 	if data.comet:
 		_text("COMET EXIT  +2500", Vector2(70, 57), 8, Color("#ff9a2e"), 340, HORIZONTAL_ALIGNMENT_CENTER)
-	var box := ReferenceRect.new()  # the grade's own corner of the card
-	box.border_color = Color(1, 1, 1, 0.25)
-	box.border_width = 1
-	box.editor_only = false
-	box.position = Vector2(314, 74)
-	box.size = Vector2(82, 88)
-	add_child(box)
+	UiKit.panel(self, Rect2(315, 75, 80, 86))  # the grade's own corner of the card
 	_play()
 
 

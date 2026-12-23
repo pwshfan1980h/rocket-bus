@@ -539,11 +539,24 @@ func _draw_critters() -> void:
 
 # --- Drawing ----------------------------------------------------------------------
 
+## A billow of dust in 2px rows: lit crown, shaded belly, edges that break up as it fades.
+func _draw_puff(at: Vector2, radius: float, dust: Color, alpha: float) -> void:
+	var rows := maxi(1, int(radius))
+	for i in rows:
+		var t := (i + 0.5) / rows * 2.0 - 1.0
+		var half := roundf(radius * sqrt(1.0 - t * t))
+		var ragged := float((i * 7 + int(radius * 3.0)) % 3) if alpha < 0.3 else 0.0
+		var y := roundf(at.y - radius + i * 2.0)
+		var x := roundf(at.x)
+		var tone := dust.lightened(0.22) if t < -0.25 else (dust if t < 0.45 else dust.darkened(0.22))
+		draw_rect(Rect2(x - half + ragged, y, half * 2.0 - ragged * 1.5, 2), Color(tone, alpha))
+
+
 func _draw() -> void:
 	_draw_critters()
 	var dust := Color(DUST_COLORS.get(_title, "#a0a0a0"))
 	for p in _puffs:
-		draw_circle(p.p, p.s, Color(dust, clampf(p.life, 0.0, 0.5)))
+		_draw_puff(p.p, p.s, dust, clampf(p.life, 0.0, 0.5))
 	for b in _birds:
 		if absf(b.p.x - _cam.x) > VIEW.x + 20:
 			continue

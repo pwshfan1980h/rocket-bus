@@ -16,9 +16,10 @@ var _life := 0.45
 
 
 ## Flattened ring rolling out along the ground from a landing.
-func shockwave(at: Vector2, strength: float, cols: Array) -> Node2D:
+func shockwave(at: Vector2, strength: float, cols: Array, slope := 0.0) -> Node2D:
 	kind = Kind.SHOCKWAVE
 	position = at
+	rotation = slope
 	power = strength
 	color = (cols[0] as Color).lightened(0.35)
 	color2 = cols[0]

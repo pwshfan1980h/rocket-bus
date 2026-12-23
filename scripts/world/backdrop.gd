@@ -13,6 +13,10 @@ const FRONTIERS := preload("res://assets/scenery/frontiers.png")
 const REGIONS := ["desert", "city", "jungle", "mountain", "snow", "volcano", "moon", "border"]
 # Start the pan near the defining landmark. The sky never wraps or reverses.
 const START := [0.43, 0.12, 0.0, 0.4, 0.05, 0.54, 0.37, 0.49]
+const SUN := [1.0, -1.0, 1.0, 1.0, 1.0, 1.0, -1.0, 1.0]  # side each mural is lit from
+const RIDGES := ["mesas", "dunes", "peaks", "forest", "canopy", "craters"]  # foothills.gdshader kinds
+const RIDGE_SCALE := 0.6  # foothills sit low so the mural stays the star
+const FOOTHILLS := preload("res://assets/shaders/foothills.gdshader")
 var _region := 0
 var _light := 0
 var _panorama := ShaderMaterial.new()
@@ -59,11 +63,10 @@ func _ready() -> void:
 		var spec: Dictionary = biome.layers[i]
 		var layer := spec.duplicate()
 		layer.color = Color(spec.color)
-		layer.cap = Color(spec.cap) if spec.has("cap") else Color.TRANSPARENT
-		layer.stripe = Color(spec.stripes) if spec.has("stripes") else Color.TRANSPARENT
-		layer.heights = _heights(spec.kind, spec.h, rng)
-		layer.index = i
+		if spec.kind in RIDGES:
+			_add_ridge(layer, rng)
 		if spec.kind == "city":
+			layer.h = int(spec.h * 0.5)
 			_bake_city(layer, rng)
 		if spec.kind == "islands":
 			layer.islands = []
@@ -72,6 +75,30 @@ func _ready() -> void:
 				layer.islands.append({"x": ix, "y": rng.randf_range(-40, 40), "w": rng.randf_range(24, 70)})
 				ix += rng.randf_range(70, 160)
 		_layers.append(layer)
+
+
+## A foothill layer: bakes the silhouette into a strip, and the shader does the rest.
+func _add_ridge(layer: Dictionary, rng: RandomNumberGenerator) -> void:
+	var line := _heights(layer.kind, layer.h, rng)
+	var strip := Image.create(line.size(), 1, false, Image.FORMAT_RGBA8)
+	for i in line.size():
+		var v := clampi(int(maxf(line[i] * RIDGE_SCALE, 0.0) * 64.0), 0, 65535)
+		strip.set_pixel(i, 0, Color8(v >> 8, v & 255, 0, 255))
+	var mat := ShaderMaterial.new()
+	mat.shader = FOOTHILLS
+	mat.set_shader_parameter("heights", ImageTexture.create_from_image(strip))
+	mat.set_shader_parameter("kind", RIDGES.find(layer.kind))
+	mat.set_shader_parameter("col", layer.color)
+	mat.set_shader_parameter("haze", layer.color.lerp(Color(biome.sky[-1]), 0.4))
+	mat.set_shader_parameter("cap", Color(layer.cap) if layer.has("cap") else Color.TRANSPARENT)
+	mat.set_shader_parameter("peak", layer.h * RIDGE_SCALE)
+	mat.set_shader_parameter("sun", SUN[_region])
+	var rect := ColorRect.new()
+	rect.size = SIZE
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.material = mat
+	add_child(rect)
+	layer.mat = mat
 
 
 ## Rebuilds the clouds for the level's weather ("" = the biome's fair-weather sky).
@@ -100,17 +127,19 @@ func _draw() -> void:
 		var near: bool = layer == _layers.back()
 		var base := horizon + (38 if near else 21)
 		var scroll := fposmod(center.x * layer.parallax, LOOP)
-		var scale_y := 0.50 if layer.kind == "city" else 0.60
-		draw_set_transform(Vector2(0, base), 0, Vector2(1, scale_y))
-		if layer.kind == "city":
-			_draw_city(layer, 0, scroll)
+		if layer.has("mat"):
+			layer.mat.set_shader_parameter("base_y", base)
+			if not near:
+				layer.mat.set_shader_parameter("covered_y", horizon + 39)
+			layer.mat.set_shader_parameter("scroll", scroll)
+		elif layer.kind == "city":
+			_draw_city(layer, base, scroll)
+			if near:
+				_draw_harbour(base, layer.color)
+			else:
+				draw_rect(Rect2(0, base, SIZE.x, SIZE.y - base), layer.color)
 		elif layer.kind == "islands":
-			_draw_islands(layer, 0, scroll)
-			continue
-		else:
-			_draw_heights(layer, 0, scroll)
-		draw_rect(Rect2(0, 0, SIZE.x, 180), layer.color)
-	draw_set_transform(Vector2.ZERO)
+			_draw_islands(layer, base, scroll)
 
 
 func _draw_sky(horizon: float, cam_x: float) -> void:
@@ -134,40 +163,60 @@ func _draw_sky(horizon: float, cam_x: float) -> void:
 	_clouds.draw(self, horizon, cam_x, _time, SIZE.x)
 
 
-func _draw_heights(layer: Dictionary, base: float, scroll: float) -> void:
-	var heights: PackedFloat32Array = layer.heights
-	var n := heights.size()
-	var first := int(scroll / COL)
-	for i in int(SIZE.x / COL) + 2:
-		var h := heights[(first + i) % n]
-		if h <= 0.5:
-			continue
-		var x := i * COL - fmod(scroll, COL)
-		var slope := h - heights[posmod(first + i - 2, n)]
-		var face: Color = layer.color.lightened(0.07) if slope > 1 else layer.color
-		draw_rect(Rect2(x, base - h, COL, h + 1), face)
-		if slope >= 0:
-			draw_rect(Rect2(x, base - h, COL, 2), face.lightened(0.16))
-		if layer.cap.a > 0.0 and h > layer.h * 0.55:
-			var cap_h: float = (h - layer.h * 0.55) * 0.55 + ((first + i) % 3)
-			draw_rect(Rect2(x, base - h, COL, cap_h), layer.cap)
-		if layer.stripe.a > 0.0 and h > 14:
-			draw_rect(Rect2(x, base - h * 0.55, COL, 3), layer.stripe)
-
-
+## Floating rocks: a grassy lip, strata tapering to a point, crystals and roots.
 func _draw_islands(layer: Dictionary, base: float, scroll: float) -> void:
+	var rock: Color = layer.color
+	var moss := rock.lerp(Color("#7ac8a0"), 0.4)
+	var glow := Color(0.45, 1.0, 0.75)
 	for isl in layer.islands:
-		var x := fposmod(isl.x - scroll, LOOP) - 60
-		if x > SIZE.x + 60:
-			continue
-		var y: float = base - layer.h * 1.6 + isl.y + sin(_time * 0.4 + isl.x) * 3.0
 		var w: float = isl.w
-		var pts := PackedVector2Array([Vector2(x, y), Vector2(x + w * 0.2, y - 4), Vector2(x + w * 0.7, y - 5),
-			Vector2(x + w, y), Vector2(x + w * 0.75, y + w * 0.25), Vector2(x + w * 0.5, y + w * 0.55),
-			Vector2(x + w * 0.3, y + w * 0.2)])
-		draw_colored_polygon(pts, layer.color)
-		draw_rect(Rect2(x + w * 0.2, y - 5, w * 0.5, 2), layer.color.lightened(0.25))
-		draw_rect(Rect2(x + w * 0.45, y + w * 0.5, 3, 3), Color(0.4, 1.0, 0.7, 0.5))  # glowing underside
+		var x := roundf(fposmod(isl.x - scroll, LOOP) - 80)
+		if x > SIZE.x:
+			continue
+		var y := roundf(base - layer.h + isl.y * 0.6 + sin(_time * 0.4 + isl.x) * 3.0)
+		var deep := w * 0.55
+		var rows := int(deep / 2.0)
+		for k in rows:
+			var t := float(k) / rows
+			var half := w * 0.5 * (1.0 - pow(t, 0.75)) + _h(isl.x + k) * 3.0
+			var mid := x + w * (0.5 + 0.06 * sin(t * 5.0 + isl.x))
+			var tone := rock.lightened(0.05 + 0.1 * _h(floorf(k / 2.0) + isl.x)).darkened(t * 0.35)
+			draw_rect(Rect2(mid - half, y + k * 2, half * 2, 2), tone)
+			draw_rect(Rect2(mid + half * 0.35, y + k * 2, half * 0.65, 2), tone.darkened(0.22))
+			draw_rect(Rect2(mid - half, y + k * 2, 1, 2), tone.lightened(0.2))
+		for k in int(w / 3.0):  # moss hanging over the lip in uneven tufts
+			var drop := 1.0 + floorf(_h(isl.x + k * 1.7) * 4.0)
+			draw_rect(Rect2(x + k * 3, y - 1, 3, 1 + drop), moss.darkened(0.2 * _h(k + isl.x)))
+			if _h(k * 3.1 + isl.x) > 0.86:
+				draw_rect(Rect2(x + k * 3, y + drop, 1, 5 + drop * 2), moss.darkened(0.35))
+		draw_rect(Rect2(x + 1, y - 2, w - 2, 1), moss.lightened(0.25))
+		for k in 3:  # a cluster of shards on top
+			var tall := roundf(4 + _h(isl.x + k * 9.0) * w * 0.14)
+			var cx := roundf(x + w * 0.58 + (k - 1) * 3)
+			draw_rect(Rect2(cx, y - 2 - tall, 1, tall), Color(glow, 0.8))
+			draw_rect(Rect2(cx + 1, y - 1 - tall, 1, tall - 1), Color(glow.darkened(0.4), 0.8))
+		draw_rect(Rect2(x + roundf(w * 0.5), y + roundf(deep) - 2, 2, 3), Color(glow, 0.4 + 0.2 * sin(_time * 2.0 + isl.x)))
+
+
+## Water in front of the skyline: broken reflections of its windows, and a sea wall.
+func _draw_harbour(base: float, dark: Color) -> void:
+	var water := dark.lerp(Color(biome.sky[3]), 0.28)
+	draw_rect(Rect2(0, base, SIZE.x, SIZE.y - base), water)
+	draw_rect(Rect2(0, base, SIZE.x, 1), dark.lightened(0.3))
+	draw_rect(Rect2(0, base + 1, SIZE.x, 2), dark.darkened(0.3))
+	for k in 90:
+		var x := roundf(_h(k) * SIZE.x)
+		var tint: Color = NEONS[k % NEONS.size()] if k % 5 == 0 else Color(1, 0.78, 0.45)
+		for j in 6:
+			var y := base + 4 + j * (3 + j * 0.8)
+			var sway := roundf(sin(_time * 1.6 + k * 1.3 + j * 1.1) * (0.6 + j * 0.4))
+			if _h(k * 7.0 + j) > 0.35:
+				draw_rect(Rect2(x + sway, roundf(y), 3 + (k + j) % 4, 1), Color(tint, 0.55 - j * 0.07))
+	for j in 7:  # dark swells, wider apart toward the viewer
+		var y := roundf(base + 5 + j * (4 + j))
+		for k in 9:
+			var sx := fposmod(k * 61.0 + j * 23.0 + _time * (3 + j), SIZE.x + 40) - 40
+			draw_rect(Rect2(roundf(sx), y, 16 + j * 3, 1), Color(dark, 0.55))
 
 
 static func _h(v: float) -> float:
@@ -332,8 +381,11 @@ func _bake_city(layer: Dictionary, rng: RandomNumberGenerator) -> void:
 			_fill(img, tx + 6, floor_y - h - 3, 1, 3, body)
 			_fill(img, tx, floor_y - h - 9, 8, 6, body)
 		if detail == 3:  # shop fronts: lit window, awning, sometimes a neon sign
-			_fill(img, x + 2, floor_y - 7, w - 4, 5, warm.lerp(Color.WHITE, 0.2))
-			_fill(img, x + 1, floor_y - 9, w - 2, 2, NEONS[rng.randi() % NEONS.size()].darkened(0.3))
+			var open := rng.randf() < 0.6
+			for wx in range(x + 2, x + w - 4, 5):  # panes, some behind shutters
+				_fill(img, wx, floor_y - 6, 4, 4, warm.lerp(body, rng.randf_range(0.3, 0.55)) if open else body.lightened(0.1))
+			for wx in range(x + 1, x + w - 1, 2):  # striped awning
+				_fill(img, wx, floor_y - 8, 1, 2, NEONS[(x / 7) % NEONS.size()].lerp(body, 0.45 if open else 0.75))
 			if rng.randf() < 0.5:
 				_fill(img, x + 3, floor_y - 15 - rng.randi_range(0, 8), mini(w - 6, 14), 2, NEONS.pick_random())
 		elif detail == 2 and rng.randf() < 0.3:  # a vertical sign down the side

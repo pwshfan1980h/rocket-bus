@@ -19,6 +19,8 @@ var requests: Array = []  # [{"who", "want", "tip", "state": "open" | "done" | "
 var _hold := 0.0
 var _busy := false  ## doors open
 var _hud_line: Label
+var _plate: Control
+var _plate_size := Vector2.ZERO
 var _ring: Control
 var _trailer_hint_cd := 0.0
 
@@ -50,6 +52,7 @@ func _ready() -> void:
 		trailer = Trailer.new().setup(bus, def.trailer)
 		world.add_child(trailer)
 		world.move_child(trailer, bus.get_index())
+		world.shadow.towed = trailer
 		trailer.unhooked.connect(func():
 			bus.passengers.chatter(["THE TRAILER!", "WE LOST IT!", "BACK UP! BACK UP!"].pick_random(), "voice_hurt"))
 		trailer.hooked.connect(func(): bus.passengers.driver_say(["GOT IT.", "HOOKED!", "NOT LEAVING IT AGAIN."].pick_random()))
@@ -74,8 +77,12 @@ func checkpoint() -> Dictionary:
 
 ## Lines for the HUD (top left, under the gaps counter).
 func build_hud(layer: CanvasLayer) -> void:
+	_plate = Control.new()
+	_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_plate.draw.connect(func(): UiKit.plate(_plate, Rect2(6, 47, _plate_size.x, _plate_size.y)))
+	layer.add_child(_plate)
 	_hud_line = Label.new()
-	_hud_line.position = Vector2(8, 44)
+	_hud_line.position = Vector2(9, 50)
 	_hud_line.label_settings = PixelFont.settings(8, Color("#ffd23a"), 2)
 	layer.add_child(_hud_line)
 	_ring = Control.new()
@@ -237,12 +244,16 @@ func _refresh_hud() -> void:
 		parts.append("STOPS %d/%d" % [stops.filter(func(s): return s.done).size(), stops.size()])
 	if trailer:
 		parts.append("TRAILER " + ("OK" if trailer.attached else "LOOSE!"))
-	if chase and chase.running:
-		parts.append("MUD %dm" % maxi(0, int(chase.lead(bus.chassis.global_position.x) / 10.0)))
 	for r in requests:
 		var want: String = {"front_flip": "FRONT FLIP", "no_flips": "NO FLIPS", "big_air": "BIG AIR"}[r.want]
 		parts.append("%s: %s%s" % [r.who, want, {"open": "", "done": " OK", "failed": " X"}[r.state]])
 	_hud_line.text = "\n".join(parts)
+	var longest: int = parts.reduce(func(n, p): return maxi(n, p.length()), 0)
+	var want := Vector2(maxf(142, longest * 8 + 6), parts.size() * 11 + 3)
+	_plate.visible = not parts.is_empty()
+	if want != _plate_size:
+		_plate_size = want
+		_plate.queue_redraw()
 	_ring.queue_redraw()
 
 

@@ -846,11 +846,12 @@ func _impact_fx(impact: float, grade: String) -> void:
 		p.emitting = true
 		get_tree().create_timer(p.lifetime + 0.3).timeout.connect(p.queue_free)
 	var mid := (wheels[0].global_position + wheels[1].global_position) / 2.0 + Vector2(0, WHEEL_RADIUS - 1)
-	add_child(BUS_FX.new().shockwave(mid, power, cols))
+	var slope := _ground_normal().angle() + PI / 2  # the ring rolls out along the hill
+	add_child(BUS_FX.new().shockwave(mid, power, cols, slope))
 	var grade_cols: Array = {"perfect": [Color("#ffffff"), Color("#fff07a")], "good": [Color("#7dff6a"), Color("#3ac050")],
 			"hard": [Color("#ff9a2e"), Color("#c04a1a")]}.get(grade, [])
 	if not grade_cols.is_empty():  # the landing grade, as a coloured ring
-		add_child(BUS_FX.new().shockwave(mid + Vector2(0, -2), 0.6 if grade == "good" else 1.0, grade_cols))
+		add_child(BUS_FX.new().shockwave(mid + Vector2(0, -2), 0.6 if grade == "good" else 1.0, grade_cols, slope))
 	var squash := 0.06 + 0.08 * clampf(impact / hard_impact, 0.0, 1.0)
 	if grade == "hard":
 		squash += 0.04

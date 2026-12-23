@@ -1,10 +1,11 @@
 class_name Props
 extends Node2D
-## Roadside scenery drawn once (cacti, trees, rocks...), plus the few props
+## Roadside scenery near the camera (cacti, trees, rocks...), plus the few props
 ## that need nodes: warning-sign blinkers, streetlights and the finish bus stop.
 ## `perches` lists spots where birds can sit (sign tops, tree tops, posts).
 
 const LIGHT_TEX := preload("res://assets/sprites/light_radial.png")
+const REDRAW_STEP := 200.0  ## props are drawn this far past the view, twice over, so redraws are rare
 
 var bus: Bus
 var terrain: Terrain
@@ -14,6 +15,8 @@ var trees: Array[Vector2] = []  # canopy centers (leaf bursts)
 var _items: Array[Dictionary] = []
 var _blinkers: Array[PointLight2D] = []
 var _time := 0.0
+var _drawn_x := INF  # what the last redraw covered: its centre and half-width
+var _drawn_half := 0.0
 
 
 func setup(t: Terrain) -> Props:
@@ -50,10 +53,22 @@ func _process(delta: float) -> void:
 	_time += delta
 	if is_instance_valid(bus) and bus.rocket_firing and not bus.is_crashed:
 		_break_props()
-	if biome.get("floating", false):
-		queue_redraw()  # alien plants pulse and sway
+	var moved := absf(_view_x() - _drawn_x)
+	if biome.get("floating", false) or moved + _view_half() > _drawn_half - REDRAW_STEP * 0.5:
+		queue_redraw()  # alien plants sway every frame; elsewhere, only as new ground comes up
 	for i in _blinkers.size():
 		_blinkers[i].energy = 1.2 if fmod(_time + i * 0.3, 1.0) < 0.5 else 0.15
+
+
+func _view_x() -> float:
+	var cam := get_viewport().get_camera_2d()
+	return cam.get_screen_center_position().x if cam else 0.0
+
+
+## Half the visible width in world px, plus room for the widest prop.
+func _view_half() -> float:
+	var cam := get_viewport().get_camera_2d()
+	return 240.0 / (cam.zoom.x if cam else 0.5) + 60.0
 
 
 func _near_gap_or_sign(x: float) -> bool:
@@ -117,12 +132,27 @@ func _add_bus_stop(at: Vector2) -> void:
 
 
 func _draw() -> void:
+	_drawn_x = _view_x()
+	_drawn_half = _view_half() + REDRAW_STEP * 2.0
 	for it in _items:
+		if absf(it.at.x - _drawn_x) > _drawn_half:
+			continue
 		var p: Vector2 = it.at + Vector2(0, 1)
 		var s: float = it.s
 		var f := -1.0 if it.flip else 1.0
+		if it.kind not in ["guardrail", "busstop", "checkpoint"]:
+			var half := 6.0 * s  # everything sits in its own contact shadow
+			_r(p.x - half, p.y - 1, half * 2, 1, Color(0.05, 0.02, 0.1, 0.4))
+			_r(p.x - half * 0.7, p.y, half * 1.4, 1, Color(0.05, 0.02, 0.1, 0.4))
 		match it.kind:
 			"cactus": _cactus(p, s, f)
+			"agave": _agave(p, s)
+			"mushroom": _mushroom(p, s)
+			"boulder": _rock(p, s * 1.9)
+			"icespike": _icespike(p, s)
+			"vent": _vent(p, s)
+			"solar": _solar(p, f)
+			"planter": _planter(p)
 			"rock": _rock(p, s)
 			"skull": _skull(p, f)
 			"post": _post(p)
@@ -175,35 +205,64 @@ func _cactus(p: Vector2, s: float, f: float) -> void:
 	_r(p.x, p.y - h - 4, 2, 2, Color("#ffd789"))
 
 
+## Faceted stone, built in rows: lit crown, mid face, shaded flank, a crack and grit.
 func _rock(p: Vector2, s: float) -> void:
-	var c := Color(biome.ground.body[2]).darkened(0.25)
+	var c := Color(biome.ground.body[2]).darkened(0.12)
 	var w := 14 * s
-	_r(p.x - w / 2, p.y - 7 * s, w, 7 * s, c)
-	_r(p.x - w / 2 + 2, p.y - 9 * s, w - 5, 3, c)
-	_r(p.x - w / 2 + 2, p.y - 8 * s, w * 0.4, 1, c.lightened(0.25))
+	var rows := int(9 * s)
+	for i in rows:
+		var t := float(i + 1) / rows
+		var half := w * 0.5 * (0.45 + 0.55 * sqrt(t))
+		var skew := roundf(sin(i * 1.9 + p.x) * 0.8)
+		var y := p.y - rows + i
+		_r(p.x - half + skew, y, half * 2, 1, c)
+		_r(p.x - half + skew, y, half * (0.9 - t * 0.5), 1, c.lightened(0.24))
+		_r(p.x + half * (0.3 + 0.2 * t) + skew, y, half * (0.7 - 0.2 * t), 1, c.darkened(0.3))
+	_r(p.x - w * 0.2, p.y - rows, w * 0.4, 1, c.lightened(0.45))
+	for i in int(rows * 0.6):
+		_r(p.x + w * 0.08 + roundf(sin(i * 0.9) * 1.2), p.y - rows * 0.7 + i, 1, 1, c.darkened(0.48))
+	_r(p.x + w * 0.5 + 1, p.y - 2, 2, 2, c.darkened(0.15))
+	_r(p.x - w * 0.5 - 4, p.y - 1, 2, 1, c)
 
 
 func _skull(p: Vector2, f: float) -> void:
 	var b := Color("#f0e8d8")
-	_r(p.x - 3, p.y - 4, 6, 4, b)
-	_r(p.x - 6 * f - (0 if f > 0 else 2), p.y - 6, 3, 2, b)
-	_r(p.x + 4 * f - (0 if f > 0 else 2), p.y - 6, 3, 2, b)
-	_r(p.x - 2, p.y - 3, 1, 1, Color.BLACK)
-	_r(p.x + 1, p.y - 3, 1, 1, Color.BLACK)
+	var d := Color("#b8a48c")
+	_r(p.x - 4, p.y - 9, 8, 5, b)  # brow
+	_r(p.x - 3, p.y - 4, 6, 3, b)
+	_r(p.x - 2, p.y - 1, 4, 1, d)  # muzzle
+	_r(p.x + (1 if f > 0 else -4), p.y - 8, 3, 6, d)
+	for k in [-1, 1]:  # horns, curling up
+		_r(p.x + k * 6 - 1.5, p.y - 9, 3, 2, b)
+		_r(p.x + k * 8 - 1, p.y - 11, 2, 3, b)
+		_r(p.x + k * 9 - 0.5, p.y - 13, 1, 2, d)
+		_r(p.x + k * 2 - 1, p.y - 7, 2, 2, Color("#2a1420"))
+	_r(p.x - 1, p.y - 3, 1, 1, Color("#2a1420"))
+	_r(p.x + 1, p.y - 3, 1, 1, Color("#2a1420"))
 
 
 func _post(p: Vector2) -> void:
-	_r(p.x - 1, p.y - 12, 2, 12, Color("#f0f0f0"))
-	_r(p.x - 1, p.y - 11, 2, 2, Color("#ff5030"))
+	_r(p.x - 2, p.y - 14, 4, 14, Color("#3a3040"))
+	_r(p.x - 1, p.y - 13, 2, 13, Color("#e8e4ec"))
+	_r(p.x + 1, p.y - 13, 1, 13, Color("#a8a0b4"))
+	_r(p.x - 1, p.y - 11, 3, 3, Color("#ff5030"))
+	_r(p.x - 1, p.y - 11, 1, 1, Color("#ffc0a0"))
 
 
 func _fern(p: Vector2, s: float) -> void:
 	var g := Color("#3a9a4a")
-	for k in 5:
-		var a := -PI / 2 + (k - 2) * 0.45
-		var tip := p + Vector2(cos(a), sin(a)) * 14 * s
-		draw_line(p, tip, g, 2.0)
-		draw_line(tip, tip + Vector2(cos(a + 0.8), sin(a + 0.8)) * 4, g, 1.0)
+	for k in 7:
+		var a := -PI / 2 + (k - 3) * 0.4
+		var prev := p
+		for i in range(1, 7):  # each frond arcs over, with leaflets both sides
+			var t := i / 6.0
+			var at := p + Vector2(cos(a), sin(a)) * 17 * s * t + Vector2(0, 7 * t * t * absf(k - 3) * 0.4)
+			draw_line(prev, at, g.darkened(0.25), 1.0)
+			var leaf := 4.0 * (1.0 - t * 0.6) * s
+			var side := (at - prev).normalized().orthogonal() * leaf
+			draw_line(at, at + side, g.lightened(0.18), 1.0)
+			draw_line(at, at - side, g if k % 2 else g.darkened(0.12), 1.0)
+			prev = at
 
 
 func _bigtree(p: Vector2, s: float, f: float) -> void:
@@ -246,25 +305,46 @@ func _pine(p: Vector2, s: float, snowy: bool) -> void:
 
 
 func _snowman(p: Vector2, f: float) -> void:
-	var w := Color("#f4f8ff")
-	draw_circle(p + Vector2(0, -6), 6, w)
-	draw_circle(p + Vector2(0, -16), 4.5, w)
-	draw_circle(p + Vector2(0, -24), 3.5, w)
-	_r(p.x - 3, p.y - 31, 6, 4, Color("#20202a"))
-	_r(p.x - 4, p.y - 28, 8, 1, Color("#20202a"))
-	_r(p.x + 1 * f - (3 if f < 0 else 0), p.y - 24, 3, 1, Color("#ff8a20"))
-	draw_line(p + Vector2(-4, -16), p + Vector2(-11, -21), Color("#5a3a24"), 1.0)
-	draw_line(p + Vector2(4, -16), p + Vector2(11, -19), Color("#5a3a24"), 1.0)
-	_r(p.x - 2, p.y - 18, 4, 1, Color("#d03040"))  # scarf
+	for ball in [Vector2(6, 6), Vector2(16, 4.5), Vector2(24, 3.5)]:
+		var c := p - Vector2(0, ball.x)
+		draw_circle(c, ball.y, Color("#a8bce0"))
+		draw_circle(c - Vector2(0.8, 0.8), ball.y - 0.8, Color("#f4f8ff"))
+	var hat := Color("#20202a")
+	_r(p.x - 3, p.y - 33, 6, 6, hat)
+	_r(p.x - 5, p.y - 28, 10, 1, hat)
+	_r(p.x - 3, p.y - 29, 6, 1, Color("#d03040"))
+	_r(p.x - 2, p.y - 25, 1, 1, hat)
+	_r(p.x + 1, p.y - 25, 1, 1, hat)
+	_r(p.x + 1 * f - (4 if f < 0 else 0), p.y - 23, 4, 1, Color("#ff8a20"))
+	for k in 3:  # buttons
+		_r(p.x, p.y - 17 + k * 4, 1, 1, hat)
+	for k in [-1, 1]:
+		draw_line(p + Vector2(k * 4, -16), p + Vector2(k * 11, -20), Color("#5a3a24"), 1.0)
+		draw_line(p + Vector2(k * 9, -19), p + Vector2(k * 11, -23), Color("#5a3a24"), 1.0)
+	_r(p.x - 4, p.y - 21, 8, 2, Color("#d03040"))  # scarf
+	_r(p.x + 2 * f, p.y - 20, 2, 6, Color("#a82038"))
 
 
 func _deadtree(p: Vector2, s: float, f: float) -> void:
 	var c := Color("#1a1216")
+	var lit := Color("#6a3a30")
 	var h := 44 * s
-	draw_line(p, p + Vector2(0, -h), c, 3.0)
-	draw_line(p + Vector2(0, -h * 0.6), p + Vector2(12 * f, -h * 0.9), c, 2.0)
-	draw_line(p + Vector2(0, -h * 0.4), p + Vector2(-10 * f, -h * 0.65), c, 2.0)
-	draw_line(p + Vector2(12 * f, -h * 0.9), p + Vector2(16 * f, -h * 0.85), c, 1.0)
+	for i in int(h):  # a trunk that tapers and leans
+		var t := i / h
+		var w := roundf(lerpf(5, 1.5, t))
+		var x := p.x + roundf(sin(t * 4.0) * 2.0 * f)
+		_r(x - w / 2, p.y - i, w, 1, c)
+		_r(x + w / 2 - 1, p.y - i, 1, 1, lit)
+	for b in [[0.4, -1.0, 11.0], [0.58, 1.0, 14.0], [0.74, -1.0, 8.0], [0.86, 1.0, 6.0]]:
+		var from := p + Vector2(sin(b[0] * 4.0) * 2.0 * f, -h * b[0])
+		var to := from + Vector2(b[1] * f * b[2], -b[2] * 0.7) * s
+		draw_line(from, to, c, 2.0)
+		for k in [0.45, 0.75, 1.0]:
+			var at := from.lerp(to, k)
+			draw_line(at, at + Vector2(b[1] * f * 2, -5) * s, c, 1.0)
+		draw_line(from.lerp(to, 0.3) - Vector2(0, 1), to - Vector2(0, 1), lit, 1.0)
+	for k in [-1, 1]:
+		draw_line(p + Vector2(0, -3), p + Vector2(k * 7, 0), c, 2.0)
 
 
 func _guardrail(p: Vector2) -> void:
@@ -279,9 +359,22 @@ func _guardrail(p: Vector2) -> void:
 
 
 func _streetlight(p: Vector2) -> void:
-	_r(p.x - 1, p.y - 74, 2, 74, Color("#2e2a3a"))
-	_r(p.x, p.y - 74, 14, 2, Color("#2e2a3a"))
-	_r(p.x + 8, p.y - 72, 6, 2, Color("#ffeca8"))
+	var ink := Color("#241f30")
+	var lit := Color("#6a6280")
+	_r(p.x - 3, p.y - 6, 6, 6, ink)  # plinth
+	_r(p.x - 2, p.y - 8, 4, 2, ink)
+	_r(p.x - 1, p.y - 74, 3, 68, ink)
+	_r(p.x + 1, p.y - 73, 1, 66, lit)
+	_r(p.x - 2, p.y - 40, 5, 2, ink)  # collar
+	for i in 14:  # a curved arm
+		_r(p.x + i, p.y - 74 - roundf(sin(i / 13.0 * PI * 0.6) * 3.0), 1, 2, ink)
+	_r(p.x + 6, p.y - 76, 11, 3, ink)
+	_r(p.x + 7, p.y - 77, 8, 1, lit)
+	_r(p.x + 7, p.y - 73, 9, 2, Color("#ffeca8"))
+	_r(p.x + 9, p.y - 71, 5, 1, Color("#fff8dc"))
+	_r(p.x + 3, p.y - 38, 7, 12, Color("#c03a68"))  # a pole banner
+	_r(p.x + 3, p.y - 34, 7, 2, Color("#ffcc26"))
+	_r(p.x + 5, p.y - 26, 3, 1, Color("#c03a68"))
 
 
 func _palm(p: Vector2, s: float, f: float) -> void:
@@ -295,40 +388,79 @@ func _palm(p: Vector2, s: float, f: float) -> void:
 
 
 func _hydrant(p: Vector2) -> void:
-	_r(p.x - 2, p.y - 8, 5, 8, Color("#d8303a"))
-	_r(p.x - 3, p.y - 5, 7, 2, Color("#d8303a"))
-	_r(p.x - 1, p.y - 9, 3, 1, Color("#f05060"))
+	var c := Color("#d8303a")
+	_r(p.x - 4, p.y - 2, 9, 2, c.darkened(0.35))
+	_r(p.x - 2, p.y - 10, 5, 9, c)
+	_r(p.x - 2, p.y - 10, 1, 9, c.lightened(0.35))
+	_r(p.x + 2, p.y - 10, 1, 9, c.darkened(0.3))
+	_r(p.x - 4, p.y - 7, 9, 3, c)
+	_r(p.x - 4, p.y - 7, 1, 3, Color("#e8d8a0"))
+	_r(p.x + 4, p.y - 7, 1, 3, Color("#a89868"))
+	_r(p.x - 3, p.y - 11, 7, 1, c.darkened(0.2))
+	_r(p.x - 1, p.y - 13, 3, 2, c.lightened(0.15))
 
 
 func _bin(p: Vector2) -> void:
-	_r(p.x - 3, p.y - 9, 7, 9, Color("#3a5a4a"))
-	_r(p.x - 4, p.y - 10, 9, 2, Color("#4a6e5a"))
-	_r(p.x - 1, p.y - 7, 1, 6, Color("#2a4236"))
-	_r(p.x + 2, p.y - 7, 1, 6, Color("#2a4236"))
+	var c := Color("#3a5a4a")
+	_r(p.x - 4, p.y - 11, 9, 11, c)
+	for k in 4:
+		_r(p.x - 3 + k * 2, p.y - 9, 1, 8, c.darkened(0.35))
+	_r(p.x - 4, p.y - 11, 1, 11, c.lightened(0.25))
+	_r(p.x - 5, p.y - 13, 11, 2, c.lightened(0.15))
+	_r(p.x - 3, p.y - 14, 7, 1, c)
+	_r(p.x - 1, p.y - 7, 3, 3, Color("#d8e8d0"))
+	_r(p.x + 6, p.y - 2, 2, 2, Color("#c8b890"))  # a missed cup
 
 
 func _newsbox(p: Vector2) -> void:
-	_r(p.x - 4, p.y - 12, 8, 10, Color("#2a5ad8"))
-	_r(p.x - 3, p.y - 10, 6, 4, Color("#c8d8f0"))
-	_r(p.x - 3, p.y - 2, 1, 2, Color("#2e2a3a"))
-	_r(p.x + 2, p.y - 2, 1, 2, Color("#2e2a3a"))
+	var c := Color("#2a5ad8")
+	_r(p.x - 5, p.y - 15, 10, 13, c)
+	_r(p.x - 5, p.y - 15, 10, 1, c.lightened(0.4))
+	_r(p.x + 4, p.y - 15, 1, 13, c.darkened(0.35))
+	_r(p.x - 3, p.y - 12, 6, 5, Color("#f0ead8"))
+	_r(p.x - 2, p.y - 11, 4, 1, Color("#3a3040"))
+	_r(p.x - 2, p.y - 9, 2, 2, Color("#c03a68"))
+	_r(p.x + 1, p.y - 9, 1, 1, Color("#8a8290"))
+	_r(p.x - 3, p.y - 5, 6, 1, Color("#ffcc26"))
+	_r(p.x - 4, p.y - 2, 2, 2, Color("#2e2a3a"))
+	_r(p.x + 2, p.y - 2, 2, 2, Color("#2e2a3a"))
 
 
 func _alienplant(p: Vector2, s: float) -> void:
 	var glow := 0.7 + 0.3 * sin(_time * 2.0 + p.x)
-	draw_line(p, p + Vector2(0, -14 * s), Color("#3a6a4a"), 2.0)
-	draw_circle(p + Vector2(0, -16 * s), 4 * s, Color(0.45, 1.0, 0.75, glow))
-	draw_circle(p + Vector2(0, -16 * s), 2 * s, Color(0.9, 1.0, 0.9, glow))
-	for k in [-1, 1]:
-		draw_line(p + Vector2(0, -5), p + Vector2(k * 6 * s, -9 * s), Color("#3a6a4a"), 1.0)
+	var stem := Color("#3a6a4a")
+	var sway := sin(_time * 1.1 + p.x) * 1.5
+	for k in [-1, 0, 1]:
+		var tall := (17.0 if k == 0 else 10.0) * s
+		var tip := p + Vector2(k * 7 * s + sway, -tall)
+		var bend := p + Vector2(k * 7 * s, -tall * 0.35)
+		draw_polyline(PackedVector2Array([p, bend, tip]), stem, 2.0)
+		draw_line(bend, tip, stem.lightened(0.3), 1.0)
+		var r := (4.5 if k == 0 else 2.8) * s
+		draw_circle(tip, r + 2.5, Color(0.45, 1.0, 0.75, 0.14 * glow))
+		draw_circle(tip, r, Color(0.2, 0.62, 0.5))
+		draw_circle(tip - Vector2(0.5, 0.5), r * 0.75, Color(0.45, 1.0, 0.75, glow))
+		draw_circle(tip - Vector2(1, 1), r * 0.35, Color(0.92, 1.0, 0.94, glow))
+	for k in 4:  # broad leaves at the foot
+		var a := PI + 0.35 + k * 0.8
+		draw_line(p, p + Vector2(cos(a) * 8, sin(a) * 4) * s, Color("#7a50c8"), 2.0)
 
 
 func _crystal(p: Vector2, s: float) -> void:
-	for k in 3:
-		var h := (12 + k * 6) * s
-		var x := p.x + (k - 1) * 4
-		draw_colored_polygon(PackedVector2Array([Vector2(x - 2, p.y), Vector2(x + 2, p.y), Vector2(x, p.y - h)]),
-				Color("#b070ff").lightened(0.1 * k))
+	var c := Color("#b070ff")
+	draw_circle(p - Vector2(0, 8 * s), 13 * s, Color(c, 0.1))
+	for k in 5:
+		var h: float = [10.0, 17.0, 24.0, 15.0, 8.0][k] * s
+		var x := p.x + (k - 2) * 4 * s
+		var lean := (k - 2) * 2.5 * s
+		var w := 2.6 * s
+		var tip := Vector2(x + lean, p.y - h)
+		var neck := Vector2(x + lean * 0.75, p.y - h * 0.76)
+		draw_colored_polygon(PackedVector2Array([Vector2(x - w, p.y), neck - Vector2(w, 0), tip, neck + Vector2(w * 0.2, 0),
+				Vector2(x + w * 0.2, p.y)]), c.lightened(0.28))
+		draw_colored_polygon(PackedVector2Array([Vector2(x + w * 0.2, p.y), neck + Vector2(w * 0.2, 0), tip, neck + Vector2(w, 0),
+				Vector2(x + w, p.y)]), c.darkened(0.25))
+		draw_line(neck - Vector2(w, 0), tip, Color("#f0e0ff"), 1.0)
 
 
 func _stalk(p: Vector2, s: float, f: float) -> void:
@@ -341,6 +473,87 @@ func _stalk(p: Vector2, s: float, f: float) -> void:
 	draw_circle(prev, 2.5, Color(1.0, 0.6, 0.9, 0.8 + 0.2 * sin(_time * 3.0)))
 
 
+func _agave(p: Vector2, s: float) -> void:
+	var g := Color("#5a9a86")
+	for k in 9:
+		var a := PI + 0.2 + k * (PI - 0.4) / 8.0
+		var tip := p + Vector2(cos(a) * 12, sin(a) * 13) * s
+		var w := Vector2(-sin(a), cos(a)) * 1.8 * s
+		draw_colored_polygon(PackedVector2Array([p - w, tip, p + w]), g.darkened(0.1 + 0.2 * (k % 2)))
+		draw_line(p - w * 0.6, tip, g.lightened(0.3), 1.0)
+		_r(tip.x, tip.y, 1, 1, Color("#ffe0a0"))
+
+
+func _mushroom(p: Vector2, s: float) -> void:
+	for m in [Vector3(-6, 7, 4), Vector3(5, 5, 3), Vector3(0, 13, 6)]:
+		var at := p + Vector2(m.x, -m.y) * s
+		var r := roundf(m.z * s)
+		_r(at.x - 1, at.y, 3, m.y * s, Color("#e8d8b8"))
+		_r(at.x + 1, at.y, 1, m.y * s, Color("#a8906c"))
+		for i in int(r):
+			var half := r * sqrt(1.0 - pow(1.0 - (i + 1.0) / r, 2.0))
+			_r(at.x - half, at.y - r + i, half * 2 + 1, 1, Color("#e0483a") if i > 0 else Color("#ff8a6a"))
+		_r(at.x - r + 1, at.y, r * 2 - 1, 1, Color("#7a2028"))
+		_r(at.x - r * 0.5, at.y - r * 0.6, 2, 1, Color("#fff0d8"))
+		_r(at.x + r * 0.3, at.y - r * 0.4, 1, 1, Color("#fff0d8"))
+
+
+func _icespike(p: Vector2, s: float) -> void:
+	for k in 4:
+		var h: float = [11.0, 23.0, 16.0, 8.0][k] * s
+		var x := p.x + (k - 1.5) * 5 * s
+		var tip := Vector2(x + (k - 1.5) * 2, p.y - h)
+		draw_colored_polygon(PackedVector2Array([Vector2(x - 3 * s, p.y), tip, Vector2(x + 0.5, p.y)]), Color("#d8f4ff"))
+		draw_colored_polygon(PackedVector2Array([Vector2(x + 0.5, p.y), tip, Vector2(x + 3 * s, p.y)]), Color("#6aa8e0"))
+		draw_line(Vector2(x - s, p.y - 2), tip.lerp(Vector2(x, p.y), 0.3), Color.WHITE, 1.0)
+	_r(p.x - 11 * s, p.y - 2, 22 * s, 2, Color("#f0f8ff"))
+
+
+## A stack of cooled lava with a hot throat.
+func _vent(p: Vector2, s: float) -> void:
+	var c := Color("#4a3034")
+	var rows := int(15 * s)
+	for i in rows:
+		var t := float(i) / rows
+		var half := roundf(lerpf(4, 13, pow(t, 1.4)) * s + (i % 3))
+		var y := p.y - rows + i
+		_r(p.x - half, y, half * 2, 1, c.lightened(0.12) if i % 4 == 0 else c)
+		_r(p.x + half * 0.3, y, half * 0.7, 1, c.darkened(0.35))
+		if absf(sin(i * 1.3)) > 0.5:
+			_r(p.x - 2 + roundf(sin(i * 0.8) * 2), y, 2, 1, Color("#ff7a1e") if i < rows * 0.6 else Color("#a03418"))
+	_r(p.x - 4 * s, p.y - rows - 1, 8 * s, 2, Color("#ffb838"))
+	_r(p.x - 2 * s, p.y - rows - 1, 4 * s, 1, Color("#fff0a0"))
+	for k in 5:  # smoke
+		var sy := p.y - rows - 6 - k * 5
+		draw_circle(Vector2(p.x + sin(k * 1.1) * 3 + k, sy), 2.5 + k * 0.8, Color(0.42, 0.3, 0.32, 0.34 - k * 0.055))
+
+
+func _solar(p: Vector2, f: float) -> void:
+	_r(p.x - 1, p.y - 14, 2, 14, Color("#a0a0aa"))
+	_r(p.x - 5, p.y - 1, 10, 1, Color("#70707c"))
+	var u := Vector2(13, -7 * f)
+	var v := Vector2(0, 9)
+	var o := p + Vector2(-13, -21 + 7 * f)
+	draw_colored_polygon(PackedVector2Array([o, o + u * 2, o + u * 2 + v, o + v]), Color("#1c3a8a"))
+	for k in 7:
+		draw_line(o + u * k / 3.0, o + u * k / 3.0 + v, Color("#7aa8ff"), 1.0)
+	for k in 3:
+		draw_line(o + v * k / 2.0, o + u * 2 + v * k / 2.0, Color("#c8d8f8") if k == 0 else Color("#4a78d8"), 1.0)
+
+
+func _planter(p: Vector2) -> void:
+	var c := Color("#a0584a")
+	_r(p.x - 9, p.y - 7, 18, 7, c)
+	_r(p.x - 10, p.y - 8, 20, 2, c.lightened(0.25))
+	_r(p.x + 6, p.y - 6, 3, 6, c.darkened(0.3))
+	for k in 8:
+		var x := p.x - 8 + k * 2
+		var h := 4 + (k * 5) % 5
+		_r(x, p.y - 8 - h, 2, h, Color("#3a8a4a") if k % 2 else Color("#2a6a40"))
+		if k % 2 == 0:
+			_r(x, p.y - 9 - h, 2, 2, [Color("#ff6a9a"), Color("#ffd23a"), Color("#f4f0ff"), Color("#ff8a3a")][k / 2])
+
+
 func _checkpoint(p: Vector2) -> void:
 	for side in [-18, 16]:
 		_r(p.x + side, p.y - 40, 2, 40, Color("#c8c8d0"))
@@ -351,31 +564,68 @@ func _checkpoint(p: Vector2) -> void:
 
 
 func _flag(p: Vector2) -> void:
-	_r(p.x, p.y - 34, 1, 34, Color("#c8c8d0"))
-	_r(p.x + 1, p.y - 34, 16, 10, Color("#ffcc26"))
-	_r(p.x + 1, p.y - 30, 16, 2, Color("#1a1420"))  # checker band
-	for k in 8:
-		_r(p.x + 1 + k * 2, p.y - 30 + (k % 2), 1, 1, Color.WHITE)
-	_r(p.x + 4, p.y - 33, 8, 2, Color("#ff4aa8"))
+	_r(p.x - 3, p.y - 2, 7, 2, Color("#70707c"))
+	_r(p.x, p.y - 36, 2, 36, Color("#c8c8d0"))
+	_r(p.x + 1, p.y - 36, 1, 36, Color("#80808c"))
+	_r(p.x - 1, p.y - 38, 4, 2, Color("#ffe89a"))
+	for i in 20:  # stiffened cloth, rippling along its length
+		var y := p.y - 35 + roundf(sin(i * 0.55) * 1.2)
+		var shade := 0.18 * sin(i * 0.55)
+		var gold := Color("#ffcc26")
+		_r(p.x + 2 + i, y, 1, 12, gold.lightened(shade) if shade > 0 else gold.darkened(-shade))
+		_r(p.x + 2 + i, y + 2, 1, 2, Color("#ff4aa8"))
+		_r(p.x + 2 + i, y + 7 + (i % 2), 1, 1, Color("#1a1420"))
+		_r(p.x + 2 + i, y + 8 - (i % 2), 1, 1, Color.WHITE)
 
 
 func _lander(p: Vector2, f: float) -> void:
 	var gold := Color("#d8a830")
-	_r(p.x - 10, p.y - 22, 20, 12, gold)
-	_r(p.x - 10, p.y - 22, 20, 2, gold.lightened(0.3))
-	_r(p.x - 7, p.y - 32, 14, 10, Color("#b8b8c4"))
-	_r(p.x - 3, p.y - 29, 5, 4, Color("#1a1a2a"))
-	for side in [-1, 1]:
-		draw_line(Vector2(p.x + side * 9, p.y - 12), Vector2(p.x + side * 15, p.y), Color("#a0a0aa"), 1.0)
-		_r(p.x + side * 15 - 2, p.y - 1, 4, 1, Color("#a0a0aa"))
-	_r(p.x + 5 * f, p.y - 36, 1, 4, Color("#c8c8d0"))
+	var hull := Color("#b8b8c4")
+	for side in [-1, 1]:  # splayed legs with struts and footpads
+		draw_line(Vector2(p.x + side * 10, p.y - 18), Vector2(p.x + side * 18, p.y - 1), Color("#8a8a96"), 2.0)
+		draw_line(Vector2(p.x + side * 8, p.y - 10), Vector2(p.x + side * 15, p.y - 8), Color("#8a8a96"), 1.0)
+		_r(p.x + side * 18 - 3, p.y - 1, 6, 2, Color("#d8d8e0"))
+	draw_colored_polygon(PackedVector2Array([Vector2(p.x - 3, p.y - 10), Vector2(p.x + 3, p.y - 10), Vector2(p.x + 6, p.y - 4),
+			Vector2(p.x - 6, p.y - 4)]), Color("#3a3444"))  # engine bell
+	_r(p.x - 11, p.y - 22, 22, 12, gold)
+	for i in 11:  # crinkled foil
+		for j in 5:
+			var n := fposmod(sin(i * 12.9 + j * 78.2) * 43758.5, 1.0)
+			if n > 0.45:
+				_r(p.x - 11 + i * 2, p.y - 21 + j * 2, 2, 2, gold.lightened(0.35) if n > 0.75 else gold.darkened(0.28))
+	_r(p.x - 11, p.y - 22, 22, 1, gold.lightened(0.55))
+	_r(p.x - 8, p.y - 33, 16, 11, hull)
+	_r(p.x - 6, p.y - 35, 12, 2, hull.lightened(0.2))
+	_r(p.x + 5, p.y - 33, 3, 11, hull.darkened(0.3))
+	_r(p.x - 8, p.y - 28, 16, 1, hull.darkened(0.35))
+	_r(p.x - 5, p.y - 32, 6, 4, Color("#101424"))
+	_r(p.x - 5, p.y - 32, 2, 1, Color("#8ad0ff"))
+	for j in 4:  # ladder
+		_r(p.x + 6 * f - 1, p.y - 20 + j * 4, 4, 1, Color("#e8e8f0"))
+	_r(p.x + 5 * f, p.y - 42, 1, 7, Color("#c8c8d0"))
+	_r(p.x + 5 * f - 1, p.y - 43, 3, 2, Color("#ff4040"))
 
 
 func _dish(p: Vector2, f: float) -> void:
-	_r(p.x - 1, p.y - 16, 2, 16, Color("#a0a0aa"))
-	draw_arc(Vector2(p.x + 2 * f, p.y - 22), 8, PI * 0.1, PI * 1.1, 10, Color("#e0e0ea"), 3.0)
-	draw_line(Vector2(p.x + 2 * f, p.y - 22), Vector2(p.x + 8 * f, p.y - 28), Color("#c8c8d0"), 1.0)
-	_r(p.x + 8 * f - 1, p.y - 29, 2, 2, Color("#ff4040"))
+	var steel := Color("#a0a0aa")
+	for side in [-1, 1]:  # braced mast
+		draw_line(p + Vector2(side * 5, 0), p + Vector2(side, -17), steel, 1.0)
+	for j in 3:
+		draw_line(p + Vector2(-4 + j, -4 - j * 5), p + Vector2(4 - j, -7 - j * 5), steel.darkened(0.3), 1.0)
+	_r(p.x - 2, p.y - 18, 5, 3, steel.darkened(0.2))
+	var c := p + Vector2(2 * f, -23)
+	var axis := Vector2(f, -1).normalized()  # the bowl faces up the road
+	var rim := axis.orthogonal() * 10.0
+	var bowl := PackedVector2Array()
+	for i in 9:
+		var a := lerpf(-1.0, 1.0, i / 8.0)
+		bowl.append(c + rim * a - axis * 5.5 * (1.0 - a * a))
+	draw_colored_polygon(bowl, Color("#8c8c9a"))
+	draw_polyline(bowl, Color("#5c5c6a"), 1.0)
+	draw_line(c - rim, c + rim, Color("#f0f0f8"), 2.0)
+	for a in [-0.8, 0.8]:
+		draw_line(c + rim * a, c + axis * 8.0, Color("#c8c8d0"), 1.0)
+	_r(c.x + axis.x * 8 - 1, c.y + axis.y * 8 - 1, 3, 3, Color("#ff4040"))
 
 
 func _warn(p: Vector2) -> void:
@@ -411,7 +661,7 @@ func _break_props() -> void:
 	var jet := bus.chassis.to_global(Vector2(-94,11))
 	for i in range(_items.size()-1,-1,-1):
 		var item := _items[i]
-		if jet.distance_squared_to(item.at)>2600 or item.kind not in ["post","snowman","cactus","bin","crystal","flag","skull","fern","hydrant","alienplant"]:
+		if jet.distance_squared_to(item.at)>2600 or item.kind not in ["post","snowman","cactus","bin","crystal","flag","skull","fern","hydrant","alienplant","agave","mushroom","icespike","planter"]:
 			continue
 		_items.remove_at(i)
 		queue_redraw()

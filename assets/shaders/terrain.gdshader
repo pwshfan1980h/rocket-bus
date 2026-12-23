@@ -24,6 +24,7 @@ uniform int soil = 0;
 uniform vec4 rock : source_color = vec4(0.5, 0.45, 0.45, 1.0);
 uniform vec4 accent : source_color = vec4(0.9, 0.85, 0.7, 1.0);  // bones / roots / ice / magma / crystal / brick
 uniform float darkness = 1.0;     // how far the deep ground falls into shadow (0..1)
+uniform float dim = 1.0;          // overall light: the far wall of a gap sits in shadow
 
 varying vec2 world;
 
@@ -216,5 +217,6 @@ void fragment() {
 	if (!(soil == 4 && col.r > col.b * 2.5 && col.r > 0.7)) col.rgb = mix(col.rgb, vec3(0.065, 0.025, 0.13), lv * 0.87);  // magma stays lit
 	// Contact shadow right under the road band.
 	if (depth < 30.0 && bayer4(floor(p / 2.0)) < (30.0 - depth) / 22.0 * 0.55) col.rgb *= 0.8;
+	col.rgb *= dim;
 	COLOR = col;
 }

@@ -10,6 +10,14 @@ func _ready() -> void:
 	layer = 20
 
 
+## Pausing freezes these in place, right on top of the menu that opened. Hide them.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PAUSED:
+		hide()
+	elif what == NOTIFICATION_UNPAUSED:
+		show()
+
+
 func float_text(world_pos: Vector2, text: String, color := Color.WHITE, size := 8,
 		rainbow := false, life := 1.3) -> void:
 	var t := FloatingText.new()

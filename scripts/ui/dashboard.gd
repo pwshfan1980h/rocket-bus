@@ -1,11 +1,10 @@
 class_name Dashboard
 extends Control
-## Three instruments, a rear-facing terrain mirror, and a live crew strip.
-const INK := Color("#190f28ed")
-const METAL := Color("#68415d")
-const GOLD := Color("#ffcd29")
-const MINT := Color("#3bf4d9")
-const HOT := Color("#ff4c86")
+## Instruments, a live crew strip and a hazard alert, all on UiKit plates.
+const METAL := UiKit.METAL
+const GOLD := UiKit.GOLD
+const MINT := UiKit.MINT
+const HOT := UiKit.HOT
 var level: Node
 var clock := 0.0
 var drain := 1.0
@@ -27,10 +26,7 @@ func _process(dt: float) -> void:
 
 
 func _plate(rect: Rect2) -> void:
-	draw_rect(rect.grow(2), Color("#1c1027"))
-	draw_rect(rect.grow(1), METAL)
-	draw_rect(rect, INK)
-	draw_line(rect.position, Vector2(rect.end.x, rect.position.y), Color("#b57776"), 1)
+	UiKit.plate(self, rect)
 
 
 func _text(pos: Vector2, message: String, col: Color) -> void:
@@ -106,27 +102,26 @@ func _draw() -> void:
 		warning = level.events.warning
 		front = level.events.front
 	elif level._job and level._job.chase:
-		warning = "MUDSLIDE"
 		front = level._job.chase.front
 	if warning != "" or front != -INF:
-		_mirror(bus.chassis.position, front, warning)
+		_alert(bus.chassis.position, front, warning)
 
 
-func _mirror(pos: Vector2, front: float, warning: String) -> void:
-	_plate(Rect2(365, 212, 108, 43))
-	draw_rect(Rect2(368, 215, 102, 24), Color("#805075"))
-	for j in 51:
-		var x := pos.x - 950 + j * 19
-		var y: float = level.world.terrain.surface_y(x)
-		if is_nan(y):
-			continue
-		var top := clampf(227 + (y - pos.y) * 0.03, 216, 237)
-		draw_rect(Rect2(368 + j * 2, top, 2, 239 - top), Color("#352238"))
-		draw_rect(Rect2(368 + j * 2, top, 2, 1), GOLD)
+## A blinking plate under the clock: what's coming, and how far behind it is.
+func _alert(pos: Vector2, front: float, warning: String) -> void:
+	var near := true
 	if front != -INF:
-		var width := clampf(102 - (pos.x - front) / 9.5, 0, 102)
-		draw_rect(Rect2(368, 218, width, 21), Color("#b7ebff") if level.events else Color("#ac563e"))
-		if warning == "":
-			warning = "%d M" % roundi((pos.x - front) * 0.1)
-	draw_rect(Rect2(461, 223, 7, 6), GOLD)
-	_text(Vector2(370, 251), warning if warning != "" else "REAR VIEW", HOT if warning != "" else MINT)
+		var gap := pos.x - front
+		near = gap < 550.0
+		warning = "%s %dM" % ["AVALANCHE" if level.events else "MUDSLIDE", maxi(0, roundi(gap * 0.1))]
+	var w := warning.length() * 8.0 + 34.0
+	var x := roundf(256.0 - w * 0.5)
+	var col := UiKit.HOT if near else UiKit.MINT
+	UiKit.plate(self, Rect2(x, 50, w, 13), col if near else UiKit.METAL)
+	_text(Vector2(x + 17, 61), warning, col)
+	if near and fmod(clock, 0.5) > 0.28:
+		return
+	for side in [x + 7, x + w - 8]:  # hazard triangles
+		for k in 4:
+			draw_rect(Rect2(side - k, 53 + k * 2, k * 2 + 1, 2), UiKit.GOLD)
+		draw_rect(Rect2(side, 55, 1, 3), UiKit.INK)
