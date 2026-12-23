@@ -85,7 +85,7 @@ func _on_landed(_grade: String, _i: float, _a: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if (event is InputEventKey or event is InputEventMouseButton) and event.pressed:
+	if (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton) and event.pressed:
 		_finish()
 
 

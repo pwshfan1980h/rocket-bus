@@ -34,7 +34,6 @@ var gaps: Array[Dictionary] = []
 var ramps: Array[Dictionary] = []
 var pickups: Array[Vector2] = []
 var zones: Array[Dictionary] = []  # {"x0", "x1", "kind": "mud"|"ice"}
-var express: Array[Vector2] = []
 var checkpoints: Array[float] = []
 var stops: Array[Dictionary] = []  # {"x0", "x1", "board", "drop", "name", "done"}
 var signs: Array[Vector2] = []
@@ -60,9 +59,6 @@ func build(segments: Array, biome_name: String) -> Terrain:
 	_add_flat(RUNWAY)
 	for seg in segments:
 		match seg.t:
-			"express":
-				express.append(Vector2(_x, _x + seg.len))
-				_add_flat(seg.len)
 			"flat":
 				_add_flat(seg.len)
 			"hill":

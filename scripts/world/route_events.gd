@@ -14,6 +14,7 @@ var used := {}
 var gates: Array[Vector2] = []
 var flipped := false
 var mirror: CanvasLayer
+var _warned_gates := {}
 var falling: Array[Dictionary] = []
 
 
@@ -35,6 +36,17 @@ func _ready() -> void:
 		mat.shader = preload("res://assets/shaders/inversion.gdshader")
 		portal.material = mat
 		mirror.add_child(portal)
+		var rim := ColorRect.new()
+		rim.size = Vector2(480, 3)
+		rim.color = Color("#7affd0", 0.55)
+		rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mirror.add_child(rim)
+		var rim_b := ColorRect.new()
+		rim_b.position = Vector2(0, 267)
+		rim_b.size = Vector2(480, 3)
+		rim_b.color = Color("#7affd0", 0.55)
+		rim_b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mirror.add_child(rim_b)
 	for g in road.gaps:
 		if kind == "desert" and g.index % 2 == 1:
 			_bridge(g)
@@ -151,25 +163,19 @@ func step(dt: float) -> String:
 	if kind == "border":
 		flipped = false
 		for pair in gates:
+			if pos.x >= pair.x - 420.0 and pos.x < pair.x:
+				warning = "INVERSION"
+				if not _warned_gates.has(pair.x):
+					_warned_gates[pair.x] = true
+					level._hint("INVERSION GATE AHEAD")
+					Audio.play("ui_move", -6.0, 0.75)
 			if pos.x >= pair.x and pos.x < pair.y:
 				flipped = true
+				warning = "INVERTED"
 				break
 		if flipped != mirror.visible:
 			Audio.play("comet_whoosh", -9)
 		mirror.visible = flipped
-	if GameState.crew(4):
-		for bounds in road.express:
-			if pos.x > bounds.x - 340 and pos.x < bounds.x - 40 and not used.has(bounds.x):
-				warning = "H SHORTCUT"
-				if Input.is_action_just_pressed("horn"):
-					used[bounds.x] = true
-					var jump := Vector2(bounds.y + 45 - pos.x, 0)
-					for part in [bus.chassis] + Array(bus.wheels):
-						part.position += jump
-					level.bonus += 600
-					level.world.camera.snap()
-					Audio.play("comet_whoosh", -4)
-					level.dash.crew_call(4, "BYPASS +600")
 	queue_redraw()
 	return ""
 

@@ -48,6 +48,7 @@ var _arrival := ""  # "", "drive", "brake": scripted roll-in before the countdow
 
 static var bot_report: Array = []
 static var bot_retries := 0
+static var bot_failed := false
 
 var _resume := {}  # checkpoint we're restarting from (empty = fresh start)
 var _retries := 0  # checkpoint retries used on this run
@@ -71,7 +72,6 @@ var _max_x := -INF
 var _job: JobRun
 var _finish_blocked := ""
 var events: RouteEvents
-var express: Express
 var bonus := 0
 var combo := 0
 var flip_chain := 0
@@ -79,7 +79,9 @@ var incident: Incident
 var dash: Dashboard
 var hint_tween: Tween
 var _final_call := false
-var _express_call := -1
+var _fox_cd := 0.0
+var _par := 0.0
+var _center_banner: Label
 
 
 func _ready() -> void:
@@ -135,6 +137,9 @@ func _ready() -> void:
 	if def.has("job"):
 		_job = JobRun.new().setup(self, def)
 		add_child(_job)
+	_par = Grading.par_time(world.terrain.finish_x)
+	if _job:
+		_par += 4.0 * world.terrain.stops.size() + (6.0 if _job.trailer else 0.0)
 	for i in _resume.get("seats",[]).size():
 		var rider := bus.passengers.riders[i]
 		var seat: Array = _resume.seats[i]
@@ -152,9 +157,6 @@ func _ready() -> void:
 		events.level = self
 		world.add_child(events)
 		world.move_child(events,bus.get_index())
-	express = Express.new()
-	express.level = self
-	add_child(express)
 	_build_hud()
 	if _job:
 		_job.build_hud(_hud.layer)
@@ -209,7 +211,7 @@ func _intro() -> void:
 		tag_label.queue_free()
 	if not _skip_intro:
 		for c in ["3", "2", "1"]:
-			_big_center(c, Color.WHITE)
+			_big_center(c, Color.WHITE, 0.22)
 			Audio.play("count_beep", -4.0)
 			await get_tree().create_timer(0.5).timeout
 			if not is_inside_tree(): return
@@ -239,17 +241,19 @@ func _physics_process(delta: float) -> void:
 		if hazard != "":
 			_fail(hazard)
 			return
-	for i in world.terrain.express.size():
-		var start_x: float = world.terrain.express[i].x
-		if GameState.view_mode != 3 and x>start_x-390 and x<start_x and i > _express_call:
-			_express_call = i
-			_hint("EXPRESS AHEAD")
-	express.step(delta, x)
-	_hud.hint.visible = not express.visible
+	_fox_cd = maxf(0.0, _fox_cd - delta)
+	if GameState.crew(4) and not _bot and _fox_cd <= 0.0 and Input.is_action_just_pressed("horn"):
+		_fox_cd = 12.0
+		bus.fuel = minf(bus.fuel_capacity, bus.fuel + 10.0)
+		bonus += 200
+		Audio.play("fuel_pickup", -5.0, 1.15)
+		dash.crew_call(4, "SIGNAL! +10 FUEL")
 	_max_x = maxf(_max_x, x)
 	while _recording and _ghost_run.size() / Ghost.STRIDE <= int(clock * Ghost.RATE):
 		Ghost.sample(bus, _ghost_run)
-	_hud.time.text = "%d.%d" % [int(clock), int(fmod(clock, 1.0) * 10)]
+	_hud.time.text = "%.1f/%ds" % [clock, int(roundf(_par))]
+	var pace := _par / maxf(clock, 0.01)
+	_hud.time.label_settings.font_color = Color("#7dff6a") if pace >= 1.0 else (Color("#ffcc26") if pace >= 0.85 else Color("#ff6a5e"))
 	var zone := ""
 	for w in bus.wheels:
 		var z := world.terrain.zone_at(w.global_position.x)
@@ -294,6 +298,12 @@ func _physics_process(delta: float) -> void:
 			var take := _job.bot_input()
 			if not take.is_empty():
 				bus.ai_input = take
+		# A detached trailer can settle beyond hitch reach. Retry like a player
+		# after a sustained standstill, keeping the usual two-retry limit.
+		if _job and _job.trailer and not _job.trailer.attached and _stuck_time > 8.0:
+			state = State.FAILED
+			_bot_done("FAILED", "unhitched at x=%d" % x, true)
+			return
 		if clock > 240.0:
 			_bot_done("FAILED", "timeout: stuck at x=%d speed=%d" % [x, bus.get_speed()])
 			state = State.FAILED
@@ -489,7 +499,6 @@ func _exit_tree() -> void:
 func help_topic() -> String:
 	if not is_instance_valid(bus) or bus.chassis == null:
 		return "basics"
-	if express and express.visible: return "express"
 	if _job:
 		if _job.trailer and not _job.trailer.attached:
 			return "towing"
@@ -605,7 +614,7 @@ func _win(comet := false) -> void:
 				report.speed, report.technique, bus.fuel, _low_fuel * 100.0, landings, clock, report.par, " COMET" if comet else ""])
 		return
 	if not _bot:
-		GameState.record(index, report.score, report.stars, report.grade)
+		GameState.record(index, report.score, report.stars, report.grade, clock)
 	report.unlocks = Fleet.unlocked(GameState.rank_points())-prior
 	if comet:
 		_start_comet()
@@ -747,7 +756,6 @@ func _fail(kind: String, reason := "") -> void:
 		return
 	state = State.FAILED
 	_hud.hint.hide()
-	express.hide()
 	bus.controls_enabled = false
 	_fail_skip = false
 	if _bot:
@@ -875,15 +883,16 @@ func _bot_drive() -> void:
 				rad_to_deg(c.rotation), rad_to_deg(target_angle), c.angular_velocity, bus.airborne, fire, right, v.x, v.y])
 
 
-func _bot_done(result: String, detail: String) -> void:
-	if result == "FAILED" and not GameState.checkpoint.is_empty() and bot_retries < 2:
+func _bot_done(result: String, detail: String, allow_restart := false) -> void:
+	var checkpoint := not GameState.checkpoint.is_empty()
+	if result == "FAILED" and (checkpoint or allow_restart) and bot_retries < 2:
 		bot_retries += 1
-		print("BOT   %s retry %d from checkpoint (%s)" % [_code(), bot_retries, detail.get_slice(" ", 0)])
+		print("BOT   %s retry %d from %s (%s)" % [_code(), bot_retries, "checkpoint" if checkpoint else "start", detail.get_slice(" ", 0)])
 		await get_tree().create_timer(0.3).timeout
 		get_tree().change_scene_to_file("res://scenes/level.tscn")
 		return
 	if bot_retries > 0:
-		detail += " (checkpoint retries: %d)" % bot_retries
+		detail += " (retries: %d)" % bot_retries
 	bot_retries = 0
 	GameState.checkpoint = {}
 	if not _skip_intro:  # single showcase run: let the finish play out
@@ -891,6 +900,8 @@ func _bot_done(result: String, detail: String) -> void:
 	var line := "%s %-16s %s  %s" % [_code(), def.title, result, detail]
 	print("BOT ", line)
 	bot_report.append(line)
+	if result == "FAILED":
+		bot_failed = true
 	var bot_end := Levels.count()
 	for a in _args:  # --botend=N stops a --botall batch before level N
 		if a.begins_with("--botend="):
@@ -902,7 +913,8 @@ func _bot_done(result: String, detail: String) -> void:
 		get_tree().change_scene_to_file("res://scenes/level.tscn")
 	else:
 		print("BOT REPORT\n  " + "\n  ".join(bot_report))
-		get_tree().quit()
+		Audio.stop_all()
+		get_tree().quit(1 if bot_failed else 0)
 
 
 # --- HUD / panels -----------------------------------------------------------------
@@ -929,8 +941,8 @@ func _build_hud() -> void:
 	minimap.position = Vector2(156, 5)
 	layer.add_child(minimap)
 	_hud.riders = _label(layer, "", Vector2(8, 32), 8, Color("#ff9ad2"), 2)
-	_hud.time = _label(layer, "0.0", Vector2(17, 34), 8, Color.WHITE, 2)
-	_hud.time.size.x = 480
+	_hud.time = _label(layer, "0.0/%ds" % int(roundf(_par)), Vector2(211, 34), 8, Color("#7dff6a"), 2)
+	_hud.time.size.x = 90
 	_hud.time.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hud.hint = _label(layer, "", Vector2(0, 238), 8, Color("#ffffff"), 2)
 	_hud.hint.size.x = 480
@@ -1008,20 +1020,23 @@ func _hint(text: String) -> void:
 	tw.tween_callback(func(): if _hud.hint.text == text: _hud.hint.text = "")
 
 
-func _big_center(text: String, color: Color) -> void:
+func _big_center(text: String, color: Color, hold := 0.45) -> void:
+	if is_instance_valid(_center_banner):
+		_center_banner.queue_free()
 	var l := _label(_hud.layer, text, Vector2(0, 100), 32, color, 6)
+	_center_banner = l
 	l.size.x = 480
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.pivot_offset = Vector2(240, 16)
 	l.scale = Vector2(1.6, 1.6)
 	var tw := create_tween()
-	tw.tween_property(l, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK)
-	tw.tween_interval(0.45)
-	tw.tween_property(l, "modulate:a", 0.0, 0.25)
+	tw.tween_property(l, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK)
+	tw.tween_interval(hold)
+	tw.tween_property(l, "modulate:a", 0.0, 0.18)
 	tw.tween_callback(l.queue_free)
 
 
-func _panel(title: String, color: Color) -> Control:
+func _panel(title: String, color: Color, box_h := 178.0) -> Control:
 	var root := Control.new()
 	root.process_mode = Node.PROCESS_MODE_ALWAYS
 	_hud.layer.add_child(root)
@@ -1029,10 +1044,11 @@ func _panel(title: String, color: Color) -> Control:
 	dim.color = Color(0.05, 0.02, 0.08, 0.6)
 	dim.size = Vector2(480, 270)
 	root.add_child(dim)
+	var top := roundf((270.0 - box_h) * 0.5)
 	var box := ColorRect.new()
 	box.color = Color(0.1, 0.05, 0.16, 0.95)
-	box.position = Vector2(110, 46)
-	box.size = Vector2(260, 178)
+	box.position = Vector2(110, top)
+	box.size = Vector2(260, box_h)
 	root.add_child(box)
 	var border := ReferenceRect.new()
 	border.border_color = color
@@ -1041,7 +1057,7 @@ func _panel(title: String, color: Color) -> Control:
 	border.position = box.position
 	border.size = box.size
 	root.add_child(border)
-	var t := _label(root, title, Vector2(110, 56), 16, color, 4)
+	var t := _label(root, title, Vector2(110, top + 10), 16, color, 4)
 	t.size.x = 260
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return root
@@ -1056,13 +1072,23 @@ func _toggle_pause() -> void:
 		return
 	get_tree().paused = true
 	Audio.play("ui_back", -6.0)
-	_pause_panel = _panel("PAUSED", Color("#3cf0dc"))
 	var entries := [["resume", "RESUME"]]
 	if not GameState.checkpoint.is_empty():
 		entries.append(["retry", "RETRY CHECKPOINT"])
-	entries.append_array([["restart", "RESTART LEVEL"], ["menu", "LEVEL SELECT"]])
-	_pause_menu = MenuList.new().setup(entries, 8, 16)
-	_pause_menu.position = Vector2(240, 110)
+	entries.append_array([
+		["restart", "RESTART LEVEL"],
+		["music", "MUSIC  " + GameState.vol_label(GameState.music_vol)],
+		["sfx", "SFX    " + GameState.vol_label(GameState.sfx_vol)],
+		["help", "HELP"],
+		["garage", "GARAGE"],
+		["menu", "LEVEL SELECT"],
+	])
+	var spacing := 14
+	var box_h := 52.0 + entries.size() * spacing
+	_pause_panel = _panel("PAUSED", Color("#3cf0dc"), box_h)
+	var top := roundf((270.0 - box_h) * 0.5)
+	_pause_menu = MenuList.new().setup(entries, 8, spacing)
+	_pause_menu.position = Vector2(240, top + 38)
 	_pause_panel.add_child(_pause_menu)
 	_pause_menu.chosen.connect(_on_menu_choice)
 
@@ -1076,6 +1102,19 @@ func _set_score(v: int, label: Label) -> void:
 func _on_menu_choice(id: String) -> void:
 	if id == "replay":
 		incident.play()
+		return
+	if id == "music":
+		GameState.step_music()
+		if _pause_menu:
+			_pause_menu.set_text("music", "MUSIC  " + GameState.vol_label(GameState.music_vol))
+		return
+	if id == "sfx":
+		GameState.step_sfx()
+		if _pause_menu:
+			_pause_menu.set_text("sfx", "SFX    " + GameState.vol_label(GameState.sfx_vol))
+		return
+	if id == "help":
+		Help.open()
 		return
 	if id != "resume":
 		for m in get_tree().get_nodes_in_group("menus"):
@@ -1091,6 +1130,9 @@ func _on_menu_choice(id: String) -> void:
 		"restart":
 			GameState.checkpoint = {}
 			Transition.go("res://scenes/level.tscn", 0.15)
+		"garage":
+			GameState.checkpoint = {}
+			Transition.go("res://scenes/garage.tscn")
 		"menu":
 			GameState.checkpoint = {}
 			Transition.go("res://scenes/level_select.tscn")

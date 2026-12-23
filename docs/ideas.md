@@ -2,7 +2,7 @@
 
 This is the original proposal. The seven jobs now live in Arcade alongside the stunt stages.
 See `scripts/game/jobs.gd` for the routes and `scripts/game/job_run.gd` for their objectives.
-Stunt stages use a side view with projected chase and cab sections in `scripts/world/express.gd`.
+All stages stay in pure side view.
 
 ---
 

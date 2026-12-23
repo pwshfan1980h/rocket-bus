@@ -14,7 +14,7 @@ const GAP_EXTRA := 100.0
 const RECIPES := [
 	["FIRST DAY", "desert", 3, ["chasm"], [170, 210], 0, 60, {}],
 	["OASIS HOP", "desert@noon", 4, ["water", "chasm"], [190, 240], 0, 85, {}],
-	["DOUBLE TROUBLE", "desert@dawn", 5, ["chasm", "water"], [210, 260], 20, 135, {}],
+	["DOUBLE TROUBLE", "desert@midnight", 5, ["chasm", "water"], [210, 260], 20, 135, {}],
 	["MESA LEAP", "desert", 6, ["chasm"], [220, 280], 40, 140, {"weather": "sandstorm"}],
 	["RIVER RUN", "jungle", 5, ["water", "swamp"], [220, 270], 20, 85, {"weather": "rain"}],
 	["SWAMP THING", "jungle@noon", 6, ["swamp", "water"], [230, 280], 30, 125, {"zone": "mud"}],
@@ -126,8 +126,6 @@ static func _build(index: int, r: Array) -> Dictionary:
 			segs.append(_f(250))
 		else:
 			segs.append(_f(540 if index < 20 else 780))
-		if j % 4 == 0 and j < jumps - 1:
-			segs.append_array([_f(140), {"t":"express","len":2090}, _f(220)])
 		if (j + 1) % CHECKPOINT_EVERY == 0 and j < jumps - 1:
 			segs.append({"t": "checkpoint"})
 			segs.append(_f(220))

@@ -20,7 +20,6 @@ var route_length := 16000.0
 var biome: Dictionary
 ## World y of the "normal" road height; the horizon drifts as the camera climbs.
 var base_y := 0.0
-var front_view := false
 
 var _layers: Array[Dictionary] = []
 var _stars: Array[Vector3] = []
@@ -32,7 +31,7 @@ func setup(biome_name: String, road_y := 0.0) -> Backdrop:
 	biome = Biomes.get_biome(biome_name)
 	_region = REGIONS.find(Biomes.base_name(biome_name))
 	if _region < 0: _region = 0
-	_light = maxi(0, ["", "dawn", "noon", "night"].find(biome_name.get_slice("@", 1)))
+	_light = maxi(0, ["", "dawn", "noon", "night", "midnight"].find(biome_name.get_slice("@", 1)))
 	base_y = road_y
 	return self
 
@@ -48,7 +47,6 @@ func _ready() -> void:
 	_panorama.shader = preload("res://assets/shaders/panorama.gdshader")
 	_panorama.set_shader_parameter("region", _region)
 	_panorama.set_shader_parameter("light", _light)
-	_panorama.set_shader_parameter("front_view", front_view)
 	_panorama.set_shader_parameter("valley", Color(biome.layers[-1].color))
 	mural.material = _panorama
 	add_child(mural)
@@ -57,7 +55,6 @@ func _ready() -> void:
 	for i in int(78 * biome.stars):
 		_stars.append(Vector3(rng.randf() * LOOP, rng.randf() * 110, rng.randf() * TAU))
 	set_weather("")
-	if front_view: return
 	for i in range(biome.layers.size() - 2, biome.layers.size()):
 		var spec: Dictionary = biome.layers[i]
 		var layer := spec.duplicate()
@@ -96,10 +93,8 @@ func _draw() -> void:
 	var travel := lerpf(start, 1.0, clampf(center.x / maxf(1, route_length), 0, 1))
 	_panorama.set_shader_parameter("distance_along", travel)
 	_panorama.set_shader_parameter("lift", lift)
-	var horizon := 114.0 if front_view else roundf(182 + lift)
+	var horizon := roundf(182 + lift)
 	_draw_sky(horizon, center.x)
-	if front_view:
-		return
 	# Two independently scrolling foothill layers beneath the mural.
 	for layer in _layers:
 		var near: bool = layer == _layers.back()

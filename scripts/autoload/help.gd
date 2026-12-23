@@ -50,16 +50,10 @@ const PAGES := [
 		"OPTIONAL REQUESTS PAY TIPS. RETRIES ARE UNLIMITED.",
 		"V ON THE CRASH SCREEN REPLAYS THE WRECK."
 	]},
-	{"id":"express","title":"EXPRESS LANES","lines":[
-		"KEEP DRIVING WITH D. TAP Q OR E TO SHIFT ONE LANE.",
-		"AIM FOR GOLD RINGS. EACH PAYS 350 AND 12 FUEL.",
-		"V CYCLES CHASE, CAB AND SIDE VIEW. OPTIONS SETS YOUR DEFAULT.",
-		"THE SIDE VIEW RETURNS BEFORE THE NEXT JUMP."
-	]},
 	{"id":"garage","title":"GARAGE","lines":[
 		"EVERY ARCADE STAR RAISES YOUR RANK. PARTS UNLOCK AUTOMATICALLY.",
 		"W/S SELECT. A/D PREVIEW. ENTER EQUIPS. T TESTS YOUR SETUP.",
-		"PICK TWO CREW MEMBERS. FOX OPENS A SHORTCUT WITH THE HORN."
+		"PICK TWO CREW MEMBERS. FOX SIPHONS BONUS FUEL WITH THE HORN."
 	]},
 	{"id": "scoring", "title": "ARCADE + SCORING", "lines": [
 		"GRADE = SPEED (VS PAR) + TECHNIQUE (LANDINGS, FLIPS, AIR).",
@@ -89,6 +83,9 @@ func _ready() -> void:
 			var ev := InputEventKey.new()
 			ev.physical_keycode = key
 			InputMap.action_add_event("help", ev)
+		var jb := InputEventJoypadButton.new()
+		jb.button_index = JOY_BUTTON_BACK
+		InputMap.action_add_event("help", jb)
 	_build()
 
 
@@ -100,7 +97,21 @@ func _input(event: InputEvent) -> void:
 			open()
 		get_viewport().set_input_as_handled()
 		return
-	if not _open or not (event is InputEventKey) or not event.pressed or event.echo:
+	if not _open:
+		return
+	if event.is_action_pressed("ui_right") or event.is_action_pressed("ui_accept"):
+		_turn(1)
+		get_viewport().set_input_as_handled()
+		return
+	elif event.is_action_pressed("ui_left"):
+		_turn(-1)
+		get_viewport().set_input_as_handled()
+		return
+	elif event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
+		close()
+		get_viewport().set_input_as_handled()
+		return
+	if not (event is InputEventKey) or not event.pressed or event.echo:
 		return
 	match event.physical_keycode:
 		KEY_RIGHT, KEY_D, KEY_ENTER, KEY_SPACE:
@@ -271,12 +282,6 @@ func _draw_art() -> void:
 		"jobs","garage":
 			_bus(Vector2(58,60+sin(t*4)*3),0)
 			_key(Vector2(9,90),"T" if PAGES[_page].id=="garage" else "R",true)
-		"express":
-			for i in 3:
-				a.draw_arc(Vector2(27+i*35,42),12,0,TAU,16,YEL,2)
-			_bus(Vector2(60+sin(t*2)*35,70),0)
-			_key(Vector2(15,92),"Q",sin(t*2)<0)
-			_key(Vector2(92,92),"E",sin(t*2)>0)
 		"scoring":
 			var g: String = ["C", "B", "A", "S", "SS"][int(t) % 5]
 			a.draw_string(PixelFont.get_font(), Vector2(0, 70), g, HORIZONTAL_ALIGNMENT_CENTER, 124, 16, Grading.color(g))

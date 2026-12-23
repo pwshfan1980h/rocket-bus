@@ -7,6 +7,7 @@ extends Node2D
 signal fuel_collected(can: FuelCan)
 
 const BusScene := preload("res://scenes/bus.tscn")
+const TWILIGHT_SHADER := preload("res://assets/shaders/twilight_grade.gdshader")
 
 var biome_name := "desert"
 var terrain: Terrain
@@ -19,6 +20,7 @@ var backdrop: Backdrop
 var weather: Weather
 var tint: CanvasModulate
 var shadow: BusShadow
+var grade_mat: ShaderMaterial
 
 
 func build(biome: String, segments: Array) -> World:
@@ -64,6 +66,17 @@ func build(biome: String, segments: Array) -> World:
 	fg_layer.layer = 2
 	fg_layer.add_child(Foreground.new().setup(terrain))
 	add_child(fg_layer)
+	if b.get("grade", false):
+		var grade_layer := CanvasLayer.new()
+		grade_layer.layer = 4
+		var rect := ColorRect.new()
+		rect.size = Vector2(480, 270)
+		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		grade_mat = ShaderMaterial.new()
+		grade_mat.shader = TWILIGHT_SHADER
+		rect.material = grade_mat
+		grade_layer.add_child(rect)
+		add_child(grade_layer)
 
 	camera = preload("res://scripts/lab/follow_camera.gd").new()
 	camera.terrain = terrain

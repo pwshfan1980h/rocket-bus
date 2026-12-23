@@ -1,146 +1,143 @@
 extends Node2D
-## Route 99 depot. The sign is live, with hit targets in canvas coordinates.
-const PLATES := [
-	preload("res://assets/depot/sunset.png"),
-	preload("res://assets/depot/city.png"),
-	preload("res://assets/depot/moon.png")
-]
-const COACH := preload("res://assets/depot/coach.png")
-const GLOW := preload("res://assets/sprites/light_radial.png")
+## Start screen: a quiet twilight highway, the player's bus idling with warm lights,
+## and a restrained menu with minimal chrome.
+
+const BIOMES := ["desert@midnight", "mountain@midnight", "moon"]
 const STOPS := ["ARCADE", "GARAGE", "GUIDE", "OPTIONS"]
 const SCENES := ["level_select", "garage"]
+
+const COLOR_TITLE := Color("#f2ede4")
+const COLOR_ACCENT := Color("#e8c36a")
+const COLOR_MUTED := Color("#8e94a4")
+const COLOR_DIM := Color("#666c7c")
+const COLOR_SHADOW := Color("#0a0b12")
+
+const MENU_X := 334.0
+const MENU_Y := 78.0
+const ROW_H := 22.0
+const ROW_W := 120.0
+
+var world: World
+var bus: Bus
+var _anchor: Node2D
+var _ui_layer: CanvasLayer
+var _ui_root: Control
+var _art: Control
+
 var row := 0
 var options := false
 var leaving := false
-var time := 0.0
-var departure := 0.0
-var location := 0
-var coach := Sprite2D.new()
-var flashes := Node2D.new()
+var _time := 0.0
+var _cursor_y := MENU_Y
 
 
 func _ready() -> void:
-	location = 2 if GameState.rank_points() >= 12 else 1 if GameState.rank_points() >= 3 else 0
+	var location := 2 if GameState.rank_points() >= 12 else 1 if GameState.rank_points() >= 3 else 0
+	var biome: String = BIOMES[location]
+	world = World.new().build(biome, [{"t": "flat", "len": 2600}])
+	add_child(world)
+	var start_x := -76.0
+	bus = world.spawn_bus(Vector2(start_x, world.terrain.surface_y(start_x) - 31), 100.0)
+	bus.controls_enabled = false
+	_anchor = Node2D.new()
+	_anchor.position = Vector2(36.0, world.terrain.surface_y(0.0) - 62.0)
+	add_child(_anchor)
+	world.camera.target = _anchor
+	world.camera.snap()
+
 	Audio.music("music_menu")
-	Audio.ambience(["amb_desert_loop", "amb_city_loop", "amb_moon_loop"][location])
-	coach.texture = COACH
-	coach.centered = false
-	coach.texture_filter = TEXTURE_FILTER_LINEAR
-	add_child(coach)
-	var add := CanvasItemMaterial.new()
-	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	flashes.material = add
-	add_child(flashes)
-	flashes.draw.connect(_glints)
+	Audio.ambience(Biomes.get_biome(biome).ambience)
+
+	# Tune the world's twilight grade for menu legibility (or attach it for moon).
+	var mat := world.grade_mat
+	if mat == null:
+		var grade_layer := CanvasLayer.new()
+		grade_layer.layer = 5
+		add_child(grade_layer)
+		var grade := ColorRect.new()
+		grade.size = Vector2(480, 270)
+		grade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mat = ShaderMaterial.new()
+		mat.shader = World.TWILIGHT_SHADER
+		grade.material = mat
+		grade_layer.add_child(grade)
+	mat.set_shader_parameter("vignette_strength", 0.42)
+	mat.set_shader_parameter("right_scrim", 0.42)
+	mat.set_shader_parameter("bottom_scrim", 0.46)
+
+	# Clean minimal UI layer.
+	_ui_layer = CanvasLayer.new()
+	_ui_layer.layer = 10
+	add_child(_ui_layer)
+
+	_ui_root = Control.new()
+	_ui_root.size = Vector2(480, 270)
+	_ui_root.modulate.a = 0.0
+	_ui_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui_layer.add_child(_ui_root)
+
+	_art = Control.new()
+	_art.size = Vector2(480, 270)
+	_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_art.draw.connect(_draw_ui)
+	_ui_root.add_child(_art)
+
+	var intro := create_tween()
+	intro.tween_property(_ui_root, "modulate:a", 1.0, 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func _process(delta: float) -> void:
-	time += delta
-	var bounce := sin(time * 9) * 0.72 + sin(time * 18) * 0.32
-	coach.position = Vector2(51 + departure, 106 + bounce)
-	coach.scale = Vector2(255, 151 - bounce) / COACH.get_size()
-	queue_redraw()
-	flashes.queue_redraw()
+	_time += delta
+	_cursor_y = lerpf(_cursor_y, MENU_Y + row * ROW_H, 1.0 - exp(-18.0 * delta))
+	_art.queue_redraw()
 
 
-func _glints() -> void:
-	for point in [Vector2(213, 87), Vector2(278, 4), Vector2(338, 19), Vector2(37, 13)]:
-		var a := maxf(0, sin(time * 2 + point.x)) ** 8
-		flashes.draw_line(point - Vector2(4, 0), point + Vector2(4, 0), Color(1, 1, 0.8, a), 1.5)
-		flashes.draw_line(point - Vector2(0, 6), point + Vector2(0, 6), Color(1, 1, 0.8, a), 1.5)
-	for i in 10:
-		var p := Vector2(350 + i * 12.3, 73 - i * 0.72)
-		flashes.draw_texture_rect(
-			GLOW, Rect2(p - Vector2(9, 9), Vector2(18, 18)), false, Color(1, 0.64, 0.2, 0.5 + sin(time * 7 - i) * 0.48)
-		)
-	var blink := fmod(time, 4.3)
-	if blink < 0.16:
-		for x in [125, 133]:
-			flashes.draw_line(coach.position + Vector2(x, 62), coach.position + Vector2(x + 5, 62), Color("#34122a"), 2)
-	for x in [211, 244]:
-		flashes.draw_texture_rect(
-			GLOW,
-			Rect2(coach.position + Vector2(x - 17, 73), Vector2(34, 34)),
-			false,
-			Color(1, 0.94, 0.65, 0.55 + 0.23 * sin(6 * time))
-		)
+func _draw_ui() -> void:
+	var font := PixelFont.get_font()
 
+	# Title block (top-left, restrained typography).
+	_art.draw_string(font, Vector2(28, 46), "ROCKET BUS", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, COLOR_SHADOW)
+	_art.draw_string(font, Vector2(26, 44), "ROCKET BUS", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, COLOR_TITLE)
+	_art.draw_rect(Rect2(26, 53, 56, 2), Color(COLOR_ACCENT, 0.72))
+	_art.draw_string(font, Vector2(26, 68), "ROUTE 99", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, COLOR_MUTED)
 
-func _draw() -> void:
-	draw_texture_rect(PLATES[location], Rect2(0, 0, 480, 270), false)
+	# Vertical menu (right side, borderless with subtle accent indicator).
 	var labels := _labels()
+	_art.draw_rect(Rect2(MENU_X - 10, _cursor_y + 2, 2, 10), COLOR_ACCENT)
+
 	for i in labels.size():
 		var sel := row == i
-		draw_set_transform(Vector2(406, 88 + i * 23.5), -0.05 + i * 0.013)
-		if sel:
-			draw_rect(Rect2(-56, -9.5, 112, 19), Color("#ffcb24"))
-			draw_rect(Rect2(-55, -9, 110, 1.4), Color("#ffed80"))
-			var x := -49 + sin(time * 6)
-			draw_colored_polygon(
-				PackedVector2Array([Vector2(x, -5), Vector2(x + 6, 0), Vector2(x, 5)]), Color("#261127")
-			)
-		var fs := 8 if options else 12
-		draw_string(
-			PixelFont.get_font(),
-			Vector2(-50, fs * 0.54),
-			labels[i],
-			HORIZONTAL_ALIGNMENT_CENTER,
-			102,
-			fs,
-			Color("#251027") if sel else Color("#fff1cd")
-		)
-	draw_set_transform(Vector2.ZERO)
+		var y := MENU_Y + i * ROW_H
+		var x := MENU_X + (3.0 if sel else 0.0)
+		var col := COLOR_ACCENT if sel else COLOR_MUTED
+		_art.draw_string(font, Vector2(x + 1, y + 12), labels[i], HORIZONTAL_ALIGNMENT_LEFT, ROW_W, 8, COLOR_SHADOW)
+		_art.draw_string(font, Vector2(x, y + 11), labels[i], HORIZONTAL_ALIGNMENT_LEFT, ROW_W, 8, col)
+		if not options and i == 1 and GameState.has_new_unlocks():
+			var bx := x + 58.0
+			_art.draw_rect(Rect2(bx, y + 2, 30, 11), Color(COLOR_ACCENT, 0.18))
+			_art.draw_rect(Rect2(bx, y + 2, 30, 11), Color(COLOR_ACCENT, 0.65), false, 1.0)
+			_art.draw_string(font, Vector2(bx + 3, y + 10), "NEW", HORIZONTAL_ALIGNMENT_LEFT, 28, 8, COLOR_ACCENT)
+
+	# Quiet footer.
+	var stars_txt := "STARS %d/%d" % [GameState.total_stars(), Levels.count() * 3]
+	_art.draw_string(font, Vector2(26, 256), stars_txt, HORIZONTAL_ALIGNMENT_LEFT, 160, 8, COLOR_DIM)
+
 	if options:
-		draw_rect(Rect2(303, 188, 172, 31), Color("#20102bf5"))
-		draw_string(
-			PixelFont.get_font(),
-			Vector2(306, 200),
-			"ESC  BACK     F1 HELP",
-			HORIZONTAL_ALIGNMENT_LEFT,
-			-1,
-			8,
-			Color.WHITE
-		)
-		if OS.get_name() != "Web":
-			draw_string(
-				PixelFont.get_font(), Vector2(306, 213), "Q    QUIT", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("#ffcc26")
-			)
-		draw_string(
-			PixelFont.get_font(),
-			Vector2(7, 265),
-			"MUSIC AND SOUND MADE WITH ELEVENLABS",
-			HORIZONTAL_ALIGNMENT_LEFT,
-			-1,
-			8,
-			Color.WHITE
-		)
-	var p := Vector2(58 + departure, 186)
-	draw_rect(Rect2(p.x + 28, 243, 202, 6), Color("#14091acb"))
-	for i in 3:
-		var length := (35 - i * 8 + sin(time * 33 + i) * 4) * (3.5 if leaving else 1.0)
-		var h := 12 - i * 3
-		draw_colored_polygon(
-			PackedVector2Array(
-				[
-					p + Vector2(2, -h),
-					p + Vector2(-length * 0.55, -h * 0.5),
-					p - Vector2(length, 0),
-					p + Vector2(-length * 0.55, h * 0.65),
-					p + Vector2(2, h)
-				]
-			),
-			[Color("#246af7"), Color("#30efff"), Color.WHITE][i]
-		)
+		var right_hint := "ESC BACK   Q QUIT" if OS.get_name() != "Web" else "ESC BACK"
+		_art.draw_string(font, Vector2(210, 256), right_hint, HORIZONTAL_ALIGNMENT_RIGHT, 244, 8, COLOR_MUTED)
+		_art.draw_string(font, Vector2(26, 242), "AUDIO BY ELEVENLABS", HORIZONTAL_ALIGNMENT_LEFT, 220, 8, Color(COLOR_DIM, 0.75))
+	else:
+		_art.draw_string(font, Vector2(310, 256), "F1 HELP", HORIZONTAL_ALIGNMENT_RIGHT, 144, 8, COLOR_DIM)
 
 
 func _labels() -> Array:
 	if not options:
 		return STOPS
 	return [
-		"MUSIC " + _on(GameState.music_on),
-		"SFX " + _on(GameState.sfx_on),
-		"GORE " + _on(GameState.gore_on),
-		"CAM " + GameState.views[GameState.view_mode]
+		"MUSIC  " + GameState.vol_label(GameState.music_vol),
+		"SFX    " + GameState.vol_label(GameState.sfx_vol),
+		"GORE   " + _on(GameState.gore_on),
+		"BACK"
 	]
 
 
@@ -152,19 +149,24 @@ func _unhandled_input(e: InputEvent) -> void:
 	if leaving or Help.is_open():
 		return
 	var old := row
+	var menu_rect := Rect2(MENU_X - 14, MENU_Y - 4, ROW_W + 20, ROW_H * 4 + 4)
 	if e is InputEventMouseMotion or e is InputEventMouseButton:
-		if not Rect2(347, 75, 117, 95).has_point(e.position):
+		if not menu_rect.has_point(e.position):
 			if options and e is InputEventMouseButton and e.pressed:
 				_back()
 			return
-		row = clampi(int((e.position.y - 75) / 23.5), 0, 3)
+		row = clampi(int((e.position.y - MENU_Y) / ROW_H), 0, 3)
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 			_choose()
 	elif e.is_action_pressed("ui_accept"):
 		_choose()
-	elif e.is_action_pressed("pause"):
+	elif (e.is_action_pressed("pause") or e.is_action_pressed("ui_cancel")) and options:
 		_back()
-	elif e is InputEventKey and e.pressed:
+	elif e.is_action_pressed("ui_up"):
+		row = (row + 3) % 4
+	elif e.is_action_pressed("ui_down"):
+		row = (row + 1) % 4
+	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_UP, KEY_W:
 				row = (row + 3) % 4
@@ -172,6 +174,7 @@ func _unhandled_input(e: InputEvent) -> void:
 				row = (row + 1) % 4
 			KEY_Q:
 				if options and OS.get_name() != "Web":
+					Audio.stop_all()
 					get_tree().quit()
 	if old != row:
 		Audio.play("ui_move", -8)
@@ -186,17 +189,17 @@ func _back() -> void:
 func _choose() -> void:
 	Audio.play("ui_select", -4)
 	if options:
+		if row == 3:
+			_back()
+			return
 		match row:
 			0:
-				GameState.music_on = not GameState.music_on
+				GameState.step_music()
 			1:
-				GameState.sfx_on = not GameState.sfx_on
+				GameState.step_sfx()
 			2:
 				GameState.gore_on = not GameState.gore_on
-			3:
-				GameState.view_mode = (GameState.view_mode + 1) % 4
-		GameState.apply_audio()
-		GameState.save()
+				GameState.save()
 	elif row == 2:
 		Help.open()
 	elif row == 3:
@@ -205,8 +208,14 @@ func _choose() -> void:
 	else:
 		leaving = true
 		GameState.checkpoint = {}
+		bus.controls_enabled = true
+		bus.ai_input = {"right": 1.0, "fire": true}
 		Audio.play("vroom", -4)
 		var tw := create_tween()
-		tw.tween_property(self, "departure", -6.0, 0.12)
-		tw.tween_property(self, "departure", 450.0, 0.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		tw.tween_callback(Transition.go.bind("res://scenes/%s.tscn" % SCENES[row], 0.18))
+		tw.tween_property(_ui_root, "modulate:a", 0.0, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_interval(0.32)
+		tw.tween_callback(Transition.go.bind("res://scenes/%s.tscn" % SCENES[row], 0.2))
+
+
+func help_topic() -> String:
+	return "basics"

@@ -36,7 +36,7 @@ static func _all() -> Dictionary:
 				_ramp(160, 55), _gap(290, "chasm"), _f(560)],
 		},
 		"canyon": {
-			"title": "CANYON STOPS", "biome": "desert", "fuel": 65.0, "riders": 3,
+			"title": "CANYON STOPS", "biome": "desert@dawn", "fuel": 65.0, "riders": 3,
 			"tags": ["3 HILL STOPS"],
 			"segments": [_f(600), _slope(300, 60), _stop(260, 70, 0, 1, "MESA VIEW"), _slope(200, 20), _f(380),
 				_ramp(150, 50), _gap(290, "chasm"), _f(420), _slope(300, -60), _stop(240, -64, 2, 0, "CLIFF TOP"),

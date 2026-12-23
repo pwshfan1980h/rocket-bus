@@ -61,12 +61,25 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	var n := frames.size() / STRIDE
-	var i := clampi(int(clock_ref.call() * RATE), 0, n - 1)
-	visible = n > 0 and int(clock_ref.call() * RATE) < n
-	var k := i * STRIDE
-	_body.position = Vector2(frames[k], frames[k + 1])
-	_body.rotation = frames[k + 2]
+	if n <= 0:
+		visible = false
+		return
+	var sample_f: float = clock_ref.call() * RATE
+	visible = sample_f < float(n)
+	if not visible:
+		return
+	var i := clampi(int(floorf(sample_f)), 0, n - 1)
+	var j := mini(i + 1, n - 1)
+	var frac := clampf(sample_f - float(i), 0.0, 1.0)
+	var k0 := i * STRIDE
+	var k1 := j * STRIDE
+	_body.position = Vector2(lerpf(frames[k0], frames[k1], frac), lerpf(frames[k0 + 1], frames[k1 + 1], frac))
+	_body.rotation = lerp_angle(frames[k0 + 2], frames[k1 + 2], frac)
 	for w in 2:
 		var prev := _wheels[w].position
-		_wheels[w].position = Vector2(frames[k + 3 + w * 2], frames[k + 4 + w * 2])
+		var idx := 3 + w * 2
+		_wheels[w].position = Vector2(
+			lerpf(frames[k0 + idx], frames[k1 + idx], frac),
+			lerpf(frames[k0 + idx + 1], frames[k1 + idx + 1], frac)
+		)
 		_wheels[w].rotation += (_wheels[w].position.x - prev.x) / Bus.WHEEL_RADIUS

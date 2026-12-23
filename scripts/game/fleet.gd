@@ -7,7 +7,7 @@ const CREW := [
 	["SCOUT", 0, "Dog / barks before a ramp"],
 	["JET", 2, "Daredevil / flips from +750"],
 	["WREN", 5, "Mechanic / checkpoint repairs"],
-	["FOX", 8, "Truth seeker / H for shortcuts"]
+	["FOX", 8, "Truth seeker / H siphons fuel"]
 ]
 const PARTS := [
 	[

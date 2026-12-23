@@ -12,6 +12,8 @@ var _world := 0
 var _row := 0
 var _sky_layer: CanvasLayer
 var _backdrop: Node2D
+var _backdrop_biome := ""
+var _grade_rect: ColorRect
 var _art: Control
 var _active := true
 var _time := 0.0
@@ -28,6 +30,16 @@ func _ready() -> void:
 	_sky_layer = CanvasLayer.new()
 	_sky_layer.layer = -10
 	add_child(_sky_layer)
+	_grade_rect = ColorRect.new()
+	_grade_rect.size = size
+	_grade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var grade_mat := ShaderMaterial.new()
+	grade_mat.shader = World.TWILIGHT_SHADER
+	grade_mat.set_shader_parameter("vignette_strength", 0.28)
+	grade_mat.set_shader_parameter("bottom_scrim", 0.20)
+	_grade_rect.material = grade_mat
+	_grade_rect.hide()
+	_sky_layer.add_child(_grade_rect)
 	_set_backdrop()
 
 	var shade := ColorRect.new()
@@ -56,10 +68,18 @@ func _world_levels(w: int) -> Array:
 
 
 func _set_backdrop() -> void:
+	var lvls := _world_levels(_world)
+	var idx: int = lvls[clampi(_row, 0, lvls.size() - 1)]
+	var biome_name: String = Levels.get_level(idx).biome
+	if biome_name == _backdrop_biome:
+		return
+	_backdrop_biome = biome_name
 	if _backdrop:
 		_backdrop.queue_free()
-	_backdrop = Backdrop.new().setup(WORLD_BIOMES[_world], 0.0)
+	_backdrop = Backdrop.new().setup(biome_name, 0.0)
 	_sky_layer.add_child(_backdrop)
+	_sky_layer.move_child(_backdrop, 0)
+	_grade_rect.visible = Biomes.get_biome(biome_name).get("grade", false)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -72,9 +92,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		_select_world((_world - 1 + WORLD_BIOMES.size()) % WORLD_BIOMES.size())
 	elif event.is_action_pressed("ui_down") or (event is InputEventKey and event.pressed and event.physical_keycode == KEY_S):
 		_row = (_row + 1) % lvls.size()
+		_set_backdrop()
 		Audio.play("ui_move", -8.0)
 	elif event.is_action_pressed("ui_up") or (event is InputEventKey and event.pressed and event.physical_keycode == KEY_W):
 		_row = (_row - 1 + lvls.size()) % lvls.size()
+		_set_backdrop()
 		Audio.play("ui_move", -8.0)
 	elif event.is_action_pressed("ui_accept"):
 		_launch(lvls[_row])
@@ -94,9 +116,15 @@ func _on_gui_input(event: InputEvent) -> void:
 		var hit_row := _row_at(pos)
 		if hit_row >= 0 and hit_row != _row:
 			_row = hit_row
+			_set_backdrop()
 			Audio.play("ui_move", -8.0)
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		pos = event.position
+		if GameState.has_new_unlocks() and Rect2(150, 10, 118, 16).has_point(pos):
+			_active = false
+			Audio.play("ui_select", -4.0)
+			Transition.go("res://scenes/garage.tscn", 0.2)
+			return
 		var tab := _tab_at(pos)
 		if tab >= 0:
 			_select_world(tab)
@@ -169,6 +197,10 @@ func _draw_ui() -> void:
 	var font := PixelFont.get_font()
 	# Header
 	_art.draw_string(font, Vector2(18, 24), "ARCADE", HORIZONTAL_ALIGNMENT_LEFT, 200, 16, GOLD)
+	if GameState.has_new_unlocks():
+		_art.draw_rect(Rect2(150, 10, 114, 15), Color("#261538e0"))
+		_art.draw_rect(Rect2(150, 10, 114, 15), GOLD, false, 1.0)
+		_art.draw_string(font, Vector2(150, 21), "GARAGE NEW!", HORIZONTAL_ALIGNMENT_CENTER, 114, 8, GOLD)
 	var stars_txt := "STARS %d/%d" % [GameState.total_stars(), Levels.count() * 3]
 	_art.draw_string(font, Vector2(260, 22), stars_txt, HORIZONTAL_ALIGNMENT_RIGHT, 202, 8, GOLD)
 
@@ -220,10 +252,21 @@ func _draw_ui() -> void:
 	var gaps := 0
 	for seg in data.segments:
 		if seg.t == "gap": gaps += 1
-	var details := ["%d GAPS   %d FUEL"%[gaps,data.fuel],str(data.get("weather","")).to_upper(),
-		"BEST   %s"%str(GameState.best.get(current,"--")), "GRADE  "+GameState.grades.get(current,"--")]
+	var time_tag := ""
+	if "@" in data.biome:
+		time_tag = str(data.biome).get_slice("@", 1).to_upper()
+	var weather_tag := str(data.get("weather", "")).to_upper()
+	var cond := " / ".join([time_tag, weather_tag].filter(func(s): return s != ""))
+	var time_str := "%.1fs" % float(GameState.best_time[current]) if GameState.best_time.has(current) else "--"
+	var details := [
+		"%d GAPS   %d FUEL" % [gaps, data.fuel],
+		cond,
+		"BEST   %s" % str(GameState.best.get(current, "--")),
+		"TIME   " + time_str,
+		"GRADE  " + GameState.grades.get(current, "--"),
+	]
 	for i in details.size():
-		_art.draw_string(font,Vector2(294,168+i*16),details[i],HORIZONTAL_ALIGNMENT_LEFT,-1,8,Color("#fce7cf") if i<2 else CYAN)
+		_art.draw_string(font, Vector2(294, 156 + i * 15), details[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("#fce7cf") if i < 2 else CYAN)
 
 	# Footer
 	_art.draw_string(font, Vector2(18, 258), "ESC BACK", HORIZONTAL_ALIGNMENT_LEFT, 100, 8, Color(1, 1, 1, 0.55))

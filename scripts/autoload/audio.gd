@@ -14,8 +14,10 @@ var _next := 0
 var _music: Array[AudioStreamPlayer] = []
 var _music_idx := 0
 var _music_name := ""
+var _music_tween: Tween
 var _ambience: AudioStreamPlayer
 var _ambience_name := ""
+var _loops: Array[AudioStreamPlayer] = []
 
 
 func _ready() -> void:
@@ -61,6 +63,9 @@ func play(sound: String, volume_db := 0.0, pitch := 1.0, pitch_jitter := 0.0) ->
 
 ## Positional one-shot for things out in the world (wildlife, debris).
 func play_at(sound: String, where: Vector2, volume_db := 0.0, pitch_jitter := 0.1) -> void:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return
 	var p := AudioStreamPlayer2D.new()
 	p.bus = "SFX"
 	p.stream = stream(sound)
@@ -69,7 +74,7 @@ func play_at(sound: String, where: Vector2, volume_db := 0.0, pitch_jitter := 0.
 	p.attenuation = 1.5
 	p.pitch_scale = 1.0 + randf_range(-pitch_jitter, pitch_jitter)
 	p.global_position = where
-	get_tree().current_scene.add_child(p)
+	scene.add_child(p)
 	p.play()
 	p.finished.connect(p.queue_free)
 
@@ -81,7 +86,45 @@ func make_loop(sound: String, parent: Node, volume_db := 0.0) -> AudioStreamPlay
 	p.stream = stream(sound)
 	p.volume_db = volume_db
 	parent.add_child(p)
+	_loops.append(p)
+	p.tree_exiting.connect(func():
+		p.stop()
+		p.stream = null
+		_loops.erase(p))
 	return p
+
+
+func stop_all() -> void:
+	if _music_tween and _music_tween.is_valid():
+		_music_tween.kill()
+	for p in _pool:
+		if is_instance_valid(p):
+			p.stop()
+			p.stream = null
+	for m in _music:
+		if is_instance_valid(m):
+			m.stop()
+			m.stream = null
+	if is_instance_valid(_ambience):
+		_ambience.stop()
+		_ambience.stream = null
+	for l in _loops.duplicate():
+		if is_instance_valid(l):
+			l.stop()
+			l.stream = null
+	_loops.clear()
+	_streams.clear()
+	_music_name = ""
+	_ambience_name = ""
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		stop_all()
+
+
+func _exit_tree() -> void:
+	stop_all()
 
 
 func music(track: String, fade := 1.0) -> void:
@@ -91,7 +134,10 @@ func music(track: String, fade := 1.0) -> void:
 	var old := _music[_music_idx]
 	_music_idx = 1 - _music_idx
 	var cur := _music[_music_idx]
+	if _music_tween and _music_tween.is_valid():
+		_music_tween.kill()
 	var tw := create_tween().set_parallel()
+	_music_tween = tw
 	if old.playing:
 		tw.tween_property(old, "volume_db", -60.0, fade)
 		tw.chain().tween_callback(old.stop)

@@ -187,6 +187,10 @@ const TIMES := {
 	"night": {"sky": ["#04040e", "#080a1a", "#0c1026", "#101632", "#141c3c", "#1a2446", "#202c50"],
 		"mix": 0.8, "tint": Color(0.36, 0.4, 0.62), "stars": 1.3, "hills": [Color("#0a0e20"), 0.6],
 		"sun": {"r": 13, "top": "#f4f6ff", "bottom": "#c8d0f0", "stripes": false, "x": 380, "moon": true}},
+	"midnight": {"sky": ["#05060f", "#0a0c1a", "#101324", "#161a30", "#1c213a", "#222842", "#29304c"],
+		"mix": 0.88, "tint": Color(0.46, 0.49, 0.64), "stars": 1.15, "hills": [Color("#121524"), 0.72],
+		"sun": {"r": 14, "top": "#e6eaf4", "bottom": "#b4bed0", "stripes": false, "x": 380, "moon": true},
+		"grade": true},
 }
 
 static var _variants := {}
@@ -217,11 +221,23 @@ static func _at_time(base: Dictionary, time: String) -> Dictionary:
 	b.modulate = (b.modulate as Color).lerp(t.tint, 0.7)
 	b.stars = t.stars
 	b.sun = t.sun.duplicate()
+	b.grade = t.get("grade", false)
 	for layer in b.layers:  # backdrop silhouettes take the light too (they sit outside the world tint)
 		layer.color = Color(layer.color).lerp(t.hills[0], t.hills[1]).to_html(false)
 		if layer.has("cap"):
 			layer.cap = Color(layer.cap).lerp(t.hills[0], t.hills[1] * 0.7).to_html(false)
-	if time != "night":
+	if time == "midnight":
+		var g: Dictionary = b.ground
+		for i in g.body.size():
+			g.body[i] = Color(g.body[i]).lerp(Color("#1e2030"), 0.45).to_html(false)
+		g.rock = Color(g.rock).lerp(Color("#2a2d40"), 0.45).to_html(false)
+		var s: Dictionary = g.surface
+		s.top = Color(s.top).lerp(Color("#5a6278"), 0.45).to_html(false)
+		s.road = Color(s.road).lerp(Color("#262938"), 0.45).to_html(false)
+		s.road_d = Color(s.road_d).lerp(Color("#191b28"), 0.45).to_html(false)
+		s.bed = Color(s.bed).lerp(Color("#363548"), 0.45).to_html(false)
+		s.bed_d = Color(s.bed_d).lerp(Color("#242434"), 0.45).to_html(false)
+	if time not in ["night", "midnight"]:
 		b.aurora = false
 	return b
 

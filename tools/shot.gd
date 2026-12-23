@@ -22,4 +22,7 @@ func _initialize() -> void:
 	var img := root.get_viewport().get_texture().get_image()
 	img.save_png(out)
 	print("saved ", out)
+	var audio := root.get_node_or_null("Audio")
+	if audio and audio.has_method("stop_all"):
+		audio.stop_all()
 	quit()

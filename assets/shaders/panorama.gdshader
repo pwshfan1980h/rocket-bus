@@ -8,13 +8,12 @@ uniform int light;
 uniform float distance_along;
 uniform float lift;
 uniform float storm;
-uniform bool front_view;
 uniform vec4 valley : source_color;
 
 void fragment() {
 	vec2 p = floor(UV * vec2(960.0, 540.0)) * 0.5;
-	float height = front_view ? 132.0 : 203.0;
-	float y = (p.y - (front_view ? 34.0 : 10.0 + lift)) / height;
+	float height = 203.0;
+	float y = (p.y - (10.0 + lift)) / height;
 	float width = height * 4.0;
 	float x = (p.x + distance_along * (width - 480.0)) / width;
 	if (region == 5 || region == 7) x = 1.0 - x;
@@ -34,6 +33,12 @@ void fragment() {
 	} else if (light == 3) {
 		float bulbs = (region == 1 || region == 5) ? smoothstep(0.59, 0.85, luma) : 0.0;
 		col = mix(col * vec3(0.26, 0.39, 0.63) + vec3(0.025, 0.012, 0.085), col, bulbs);
+	} else if (light == 4) {
+		// Moonlit midnight twilight: muted slate-indigo sky and pale lunar silhouette.
+		float moon = smoothstep(0.66, 0.90, luma) * (1.0 - smoothstep(0.55, 0.82, v));
+		vec3 night_base = mix(vec3(luma), col, 0.45) * vec3(0.24, 0.31, 0.46) + vec3(0.02, 0.022, 0.052);
+		vec3 lunar = mix(vec3(0.32, 0.42, 0.50), vec3(0.52, 0.59, 0.64), clamp(luma, 0.0, 1.0));
+		col = mix(night_base, lunar, moon * 0.72);
 	}
 	if (region == 4 && v < 0.48) {
 		float aurora = max(0.0, col.g - col.r);
