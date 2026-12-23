@@ -5,6 +5,7 @@ extends Node2D
 
 var terrain: Terrain
 var bus: Bus
+var span := Vector2(-380, INF)  ## the stretch of road this instance covers
 var _blades: Array[Vector4] = []  # x, ground y, height, colour index
 var _colors: Array[Color] = []
 var _time := 0.0
@@ -24,22 +25,27 @@ func _ready() -> void:
 		"BORDERWORLD": ["#3ac890", "#7a50c8", "#2a8a6a"],
 	}
 	var dense := {"JUNGLE": 3, "MOUNTAINS": 2, "DESERT": 1, "BAY CITY": 1, "SNOW": 1, "VOLCANO": 1}
-	var title: String = terrain.biome.title
-	if title == "MOON":  # nothing grows up there
-		return
-	for c in palette.get(title, palette.DESERT):
-		_colors.append(Color(c))
+	var first_color := {}  # title -> where its shades start in _colors
+	for t in palette:
+		first_color[t] = _colors.size()
+		for c in palette[t]:
+			_colors.append(Color(c))
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	var x := -380.0
-	while x < terrain.end_x:
+	rng.seed = 7 + int(maxf(0, span.x))
+	var x := span.x
+	var end := minf(span.y, terrain.end_x)
+	var mixed := terrain.looks.size() > 1
+	while x < end:
+		var title: String = terrain.biome_at(x, rng.randf()).title if mixed else terrain.biome.title
 		x += rng.randf_range(6, 40) / dense.get(title, 1)
+		if title == "MOON":  # nothing grows up there
+			continue
 		var y := terrain.ground_y(x)
 		if is_nan(y):
 			continue
 		for k in rng.randi_range(2, 5):
 			var h := rng.randf_range(4, 11 if title != "JUNGLE" else 16)
-			_blades.append(Vector4(x + k * 1.5, y + 1, h, rng.randi() % _colors.size()))
+			_blades.append(Vector4(x + k * 1.5, y + 1, h, first_color[title] + rng.randi() % palette[title].size()))
 
 
 func _process(delta: float) -> void:

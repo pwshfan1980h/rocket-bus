@@ -17,6 +17,7 @@ const WORDS := ["RKT", "B99", "ZOOM", "BUSX", "KRWN", "VAN", "DUB", "ZAP", "YO",
 	"KAOS", "SK8", "RAD", "VYBE", "99X", "BLAM", "WOOF", "LUX"]
 
 var terrain: Terrain
+var span := Vector2(-Terrain.RUNWAY, INF)  ## the stretch of road this instance walls
 var _panels: Array[Dictionary] = []  # {x, tag}
 
 
@@ -27,10 +28,10 @@ func setup(t: Terrain) -> HighwayWall:
 
 func _ready() -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = int(terrain.end_x) + 7
-	var x := -Terrain.RUNWAY
-	while x < terrain.end_x:
-		if _open(x) and _open(x + PANEL):
+	rng.seed = int(terrain.end_x) + 7 + int(maxf(0, span.x))
+	var x := span.x
+	while x < minf(span.y, terrain.end_x):
+		if _open(x) and _open(x + PANEL) and terrain.biome_at(x, rng.randf() if terrain.looks.size() > 1 else 0.5).get("wall", false):
 			var tag := {}
 			if rng.randf() < 0.38:
 				tag = {"word": WORDS[rng.randi() % WORDS.size()], "fill": PAINT[rng.randi() % PAINT.size()],

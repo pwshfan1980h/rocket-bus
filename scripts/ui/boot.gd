@@ -1,5 +1,8 @@
 extends Control
 ## First screen. Browsers only allow audio after a click/keypress, so we wait for one.
+## Any key drives: Road Trip is the game. Tab opens Arcade; N forgets a saved trip.
+
+const RoadTrip := preload("res://scripts/trip/road_trip.gd")
 
 var _started := false
 var _title: Label
@@ -32,7 +35,10 @@ func _ready() -> void:
 	_rule.modulate.a = 0.0
 	add_child(_rule)
 
-	_prompt = _center("PRESS ANY KEY OR CLICK", 156, 8, Color("#c8ccd6"), 0)
+	var saved := RoadTrip.saved_trip()
+	_prompt = _center("PRESS ANY KEY TO DRIVE" if saved.is_empty() else "PRESS ANY KEY TO DRIVE ON", 156, 8, Color("#c8ccd6"), 0)
+	var side := _center("TAB  ARCADE" if saved.is_empty() else "N  NEW TRIP      TAB  ARCADE", 246, 8, Color("#5c6272"), 0)
+	side.mouse_filter = MOUSE_FILTER_IGNORE
 	_prompt.pivot_offset = Vector2(240, 4)
 	_prompt.modulate.a = 0.0
 	_prompt.position.y = 160
@@ -76,10 +82,14 @@ func _input(event: InputEvent) -> void:
 			or (event is InputEventScreenTouch and event.pressed) or (event is InputEventJoypadButton and event.pressed)
 	if not pressed:
 		return
-	_start()
+	var arcade: bool = (event is InputEventKey and event.physical_keycode == KEY_TAB) \
+			or (event is InputEventJoypadButton and event.button_index == JOY_BUTTON_BACK)
+	if event is InputEventKey and event.physical_keycode == KEY_N:
+		RoadTrip.forget_trip()
+	_start("main_menu" if arcade else "roadtrip")
 
 
-func _start() -> void:
+func _start(scene := "roadtrip") -> void:
 	if _started:
 		return
 	_started = true
@@ -93,7 +103,7 @@ func _start() -> void:
 	out.tween_property(_title, "position:y", _title.position.y - 4.0, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	print("AUDIO buses=%d sfx_bus=%d mix_rate=%d" % [AudioServer.bus_count, AudioServer.get_bus_index("SFX"), AudioServer.get_mix_rate()])
 	Audio.play("ui_start", -4.0)
-	Transition.go("res://scenes/intro.tscn" if not GameState.seen_intro else "res://scenes/main_menu.tscn")
+	Transition.go("res://scenes/%s.tscn" % scene)
 
 
 func _center(text: String, y: float, font_size: int, color: Color, outline: int) -> Label:

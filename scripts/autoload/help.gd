@@ -5,6 +5,12 @@ extends CanvasLayer
 ## The game pauses while it's open. Left/right flips pages; Esc or F1 closes it.
 
 const PAGES := [
+	{"id": "trip", "title": "ROAD TRIP", "lines": [
+		"ONE ROAD, CITY TO VOLCANO. A WRECK RETURNS YOU TO THE LAST REST STOP.",
+		"YELLOW PLATES SHOW A SAFE SPEED FOR THE EDGE AHEAD. SPACE BRAKES.",
+		"NOSE DOWN TO MEET A HILLSIDE. NOSE UP TO CLEAR A LIP.",
+		"SAVE THE ROCKET FOR LONG GAPS. PERFECT LANDINGS GIVE FUEL BACK.",
+	]},
 	{"id": "basics", "title": "DRIVING", "lines": [
 		"D / RIGHT: THROTTLE.",
 		"SPACE: HARD BRAKE (HOLDS ON HILLS, NO REVERSE).",
@@ -268,9 +274,9 @@ func _draw_art() -> void:
 			if k > 0.62:
 				a.draw_string(PixelFont.get_font(), Vector2(0, 30), "HOOKED!", HORIZONTAL_ALIGNMENT_CENTER, 124, 8, Color("#7dff6a"))
 			_key(Vector2(10, 10), "A", k < 0.62)
-		"jobs","garage":
+		"jobs","garage","trip":
 			_bus(Vector2(58,60+sin(t*4)*3),0)
-			_key(Vector2(9,90),"T" if PAGES[_page].id=="garage" else "R",true)
+			_key(Vector2(9,90),{"garage": "T", "trip": "SPACE"}.get(PAGES[_page].id, "R"),true)
 		"scoring":
 			var g: String = ["C", "B", "A", "S", "SS"][int(t) % 5]
 			a.draw_string(PixelFont.get_font(), Vector2(0, 70), g, HORIZONTAL_ALIGNMENT_CENTER, 124, 16, Grading.color(g))

@@ -11,6 +11,16 @@ var terrain: Terrain
 var bus: Bus  ## optional: rain splashes off its roof too
 var tint: CanvasModulate  ## the world's night tint; lightning flashes it
 var headwind := 0.0
+var flash := 0.0:  ## lightning, for whoever owns the tint when `tint` is null
+	get:
+		return _flash
+## Road Trip: weather builds and clears with the land (0..1).
+var amount := 1.0:
+	set(v):
+		amount = v
+		modulate.a = v
+		if _loop:
+			_loop.volume_db = -10.0 + linear_to_db(maxf(v, 0.001))
 var _drops: Array[Vector4] = []  # x, y, speed, length/size
 var _splashes: Array[Vector3] = []  # world x, world y, age: a ripple on the road
 var _droplets: Array[Vector4] = []  # world pos, velocity: the crown thrown up by each splash
@@ -47,7 +57,7 @@ func _ready() -> void:
 	if tint:
 		if kind == "rain":
 			tint.color = tint.color.darkened(0.2)
-	if kind == "rain" and terrain:
+	if kind == "rain" and terrain and tint:
 		terrain.set_wet(true)
 		_base_tint = tint.color
 

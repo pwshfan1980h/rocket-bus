@@ -894,9 +894,9 @@ func _eject_dog(vel: Vector2) -> void:
 	s.frame = 2
 	body.add_child(s)
 	add_child(body)
-	get_tree().create_timer(0.3).timeout.connect(func():
-		if is_instance_valid(body):
-			Fx.bubble(body, "!", Color("#a0602a")))
+	var tw := body.create_tween()  # dies with the dog
+	tw.tween_interval(0.3)
+	tw.tween_callback(func(): Fx.bubble(body, "!", Color("#a0602a")))
 
 
 ## Luggage rides a stiff spring on the rack: hops on landings, settles back.

@@ -17,6 +17,7 @@ uniform vec4 glow : source_color;     // embers (basalt) / crystals (alien); alp
 uniform float road_depth = 7.0;
 uniform float bed_depth = 4.0;
 uniform bool curb = false;            // concrete curb blocks in the roadbed
+uniform vec2 reveal = vec2(-1e9);     // Road Trip: this road creeps in, in patches, from .x to .y
 uniform bool wet = false;             // rain: darker, glossy, shimmering puddles
 
 float hash(float n) {
@@ -27,9 +28,18 @@ float hash2(vec2 p) {
 	return hash(p.x * 12.9898 + p.y * 78.233);
 }
 
+// Drifts of the next world lying across the old road, thicker the further you go.
+bool revealed(vec2 p) {
+	float i = floor(p.x / 38.0);
+	float f = smoothstep(0.0, 1.0, p.x / 38.0 - i);
+	float n = mix(hash(i + 3.0), hash(i + 4.0), f) * 0.7 + hash2(floor(p / vec2(3.0, 2.0))) * 0.2 + abs(p.y + 7.0) * 0.006;
+	return (p.x - reveal.x) / max(1.0, reveal.y - reveal.x) * 1.1 > n;
+}
+
 void fragment() {
 	float x = floor(UV.x);
 	float d = floor(UV.y);
+	if (x < reveal.y && !revealed(vec2(x, d))) discard;
 	// Ragged bottom edges, chunky (3-4px columns) so they read as pixel art.
 	float col = floor(x / 3.0);
 	float road_end = road_depth + floor(hash(col) * 2.0);

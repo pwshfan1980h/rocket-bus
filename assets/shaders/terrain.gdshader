@@ -17,7 +17,8 @@ uniform float band = 11.0;
 uniform float depth_start = 60.0;  // fallback when no surface strip is bound
 uniform sampler2D surf : filter_nearest, repeat_disable;
 uniform bool has_surf = false;
-uniform float surf_x0 = 0.0;      // world x of texel 0
+uniform float origin = 0.0;       // world x the pattern is measured from (the island's start)
+uniform vec2 reveal = vec2(-1e9); // Road Trip: this world creeps in, in patches, from .x to .y
 uniform float surf_step = 4.0;    // world px per texel
 uniform float surf_base = 0.0;    // world y encoded as 0
 uniform int soil = 0;
@@ -55,13 +56,23 @@ vec2 texel(float i) {
 }
 
 float road_y(float x) {
-	float f = (x - surf_x0) / surf_step;
+	float f = x / surf_step;
 	float i = floor(f);
 	vec2 a = texel(i);
 	vec2 b = texel(i + 1.0);
 	if (b.y < 0.5) return a.x;  // next texel is over a gap: hold the edge height
 	if (a.y < 0.5) return b.x;
 	return mix(a.x, b.x, f - i);
+}
+
+// Patchy front: drifts first, then solid ground, with dithered edges.
+bool revealed(vec2 p) {
+	vec2 g = p / vec2(46.0, 15.0);
+	vec2 i = floor(g);
+	vec2 f = smoothstep(0.0, 1.0, g - i);
+	float n = mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x), f.y);
+	float t = (p.x - reveal.x) / max(1.0, reveal.y - reveal.x);
+	return t * 1.16 - 0.08 > n * 0.86 + bayer4(floor(p / 2.0)) * 0.14;
 }
 
 // Rounded stone: lit upper-left rim, shaded lower-right, dark lower outline. .w = coverage.
@@ -77,7 +88,8 @@ vec4 stone(vec2 q, vec2 r, vec3 base) {
 }
 
 void fragment() {
-	vec2 p = floor(world);
+	vec2 p = floor(vec2(world.x - origin, world.y));
+	if (p.x < reveal.y && !revealed(p)) discard;
 	float depth = has_surf ? p.y - floor(road_y(p.x + 0.5)) : p.y - depth_start + 60.0;
 	// Offset, bevelled ledges break up the repeating strata. The cut faces
 	// tilt with the local geology while the topsoil follows the road.

@@ -3,8 +3,8 @@ extends Node2D
 ## and a restrained menu with minimal chrome.
 
 const BIOMES := ["desert@midnight", "mountain@midnight", "moon"]
-const STOPS := ["ARCADE", "GARAGE", "GUIDE", "OPTIONS"]
-const SCENES := ["level_select", "garage"]
+const STOPS := ["ROAD TRIP", "ARCADE", "GARAGE", "GUIDE", "OPTIONS"]
+const SCENES := ["roadtrip", "level_select", "garage"]
 
 const COLOR_TITLE := Color("#f2ede4")
 const COLOR_ACCENT := Color("#e8c36a")
@@ -24,7 +24,7 @@ var _ui_layer: CanvasLayer
 var _ui_root: Control
 var _art: Control
 
-var row := 0
+var row := 1
 var options := false
 var leaving := false
 var _time := 0.0
@@ -112,7 +112,7 @@ func _draw_ui() -> void:
 		var col := COLOR_ACCENT if sel else COLOR_MUTED
 		_art.draw_string(font, Vector2(x + 1, y + 12), labels[i], HORIZONTAL_ALIGNMENT_LEFT, ROW_W, 8, COLOR_SHADOW)
 		_art.draw_string(font, Vector2(x, y + 11), labels[i], HORIZONTAL_ALIGNMENT_LEFT, ROW_W, 8, col)
-		if not options and i == 1 and GameState.has_new_unlocks():
+		if not options and i == 2 and GameState.has_new_unlocks():
 			var bx := x + 58.0
 			_art.draw_rect(Rect2(bx, y + 2, 30, 11), Color(COLOR_ACCENT, 0.18))
 			_art.draw_rect(Rect2(bx, y + 2, 30, 11), Color(COLOR_ACCENT, 0.65), false, 1.0)
@@ -149,13 +149,13 @@ func _unhandled_input(e: InputEvent) -> void:
 	if leaving or Help.is_open():
 		return
 	var old := row
-	var menu_rect := Rect2(MENU_X - 14, MENU_Y - 4, ROW_W + 20, ROW_H * 4 + 4)
+	var menu_rect := Rect2(MENU_X - 14, MENU_Y - 4, ROW_W + 20, ROW_H * _labels().size() + 4)
 	if e is InputEventMouseMotion or e is InputEventMouseButton:
 		if not menu_rect.has_point(e.position):
 			if options and e is InputEventMouseButton and e.pressed:
 				_back()
 			return
-		row = clampi(int((e.position.y - MENU_Y) / ROW_H), 0, 3)
+		row = clampi(int((e.position.y - MENU_Y) / ROW_H), 0, _labels().size() - 1)
 		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 			_choose()
 	elif e.is_action_pressed("ui_accept"):
@@ -163,15 +163,15 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif (e.is_action_pressed("pause") or e.is_action_pressed("ui_cancel")) and options:
 		_back()
 	elif e.is_action_pressed("ui_up"):
-		row = (row + 3) % 4
+		row = wrapi(row - 1, 0, _labels().size())
 	elif e.is_action_pressed("ui_down"):
-		row = (row + 1) % 4
+		row = wrapi(row + 1, 0, _labels().size())
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_UP, KEY_W:
-				row = (row + 3) % 4
+				row = wrapi(row - 1, 0, _labels().size())
 			KEY_DOWN, KEY_S:
-				row = (row + 1) % 4
+				row = wrapi(row + 1, 0, _labels().size())
 			KEY_Q:
 				if options and OS.get_name() != "Web":
 					Audio.stop_all()
@@ -182,7 +182,7 @@ func _unhandled_input(e: InputEvent) -> void:
 
 func _back() -> void:
 	options = false
-	row = 3
+	row = 4
 	Audio.play("ui_back", -5)
 
 
@@ -200,9 +200,9 @@ func _choose() -> void:
 			2:
 				GameState.gore_on = not GameState.gore_on
 				GameState.save()
-	elif row == 2:
-		Help.open()
 	elif row == 3:
+		Help.open()
+	elif row == 4:
 		options = true
 		row = 0
 	else:

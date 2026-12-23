@@ -21,6 +21,17 @@ var _region := 0
 var _light := 0
 var _panorama := ShaderMaterial.new()
 var route_length := 16000.0
+var route_start := 0.0
+## Road Trip: how far this sky has rolled in over the last one, from the right (0..1).
+var fade := 1.0:
+	set(v):
+		fade = v
+		visible = v > 0.0
+		self_modulate.a = smoothstep(0.2, 1.0, v)
+		_panorama.set_shader_parameter("fade", v)
+		for layer in _layers:
+			if layer.has("mat"):
+				layer.mat.set_shader_parameter("fade", v)
 var biome: Dictionary
 ## World y of the "normal" road height; the horizon drifts as the camera climbs.
 var base_y := 0.0
@@ -97,13 +108,14 @@ func _add_ridge(layer: Dictionary, rng: RandomNumberGenerator) -> void:
 	rect.size = SIZE
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rect.material = mat
+	mat.set_shader_parameter("fade", fade)
 	add_child(rect)
 	layer.mat = mat
 
 
 ## Rebuilds the clouds for the level's weather ("" = the biome's fair-weather sky).
 func set_weather(kind: String) -> void:
-	_clouds = Clouds.new().setup(biome, kind)
+	_clouds = Clouds.cached(biome, kind)
 	_panorama.set_shader_parameter("storm", 0.53 if _clouds.overcast else 0.18 if kind != "" else 0.0)
 
 
@@ -117,7 +129,7 @@ func _draw() -> void:
 	var center := cam.get_screen_center_position() if cam else Vector2.ZERO
 	var lift := clampf((base_y - center.y) * 0.054, -15, 21)
 	var start: float = START[_region]
-	var travel := lerpf(start, 1.0, clampf(center.x / maxf(1, route_length), 0, 1))
+	var travel := lerpf(start, 1.0, clampf((center.x - route_start) / maxf(1, route_length), 0, 1))
 	_panorama.set_shader_parameter("distance_along", travel)
 	_panorama.set_shader_parameter("lift", lift)
 	var horizon := roundf(182 + lift)

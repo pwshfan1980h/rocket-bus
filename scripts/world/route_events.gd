@@ -16,15 +16,23 @@ var flipped := false
 var inversion: CanvasLayer  ## the flipped-colour screen between a pair of gates
 var _warned_gates := {}
 var falling: Array[Dictionary] = []
+## Road Trip gives each gap its own instance, picks the hazard by name, and calls for an
+## avalanche only where the route wants one.
+var gaps: Array = []
+var avalanche := false
+var until := INF  ## Road Trip drops this instance once the bus is past here
 
 
 func _ready() -> void:
 	road = level.world.terrain
 	bus = level.bus
-	kind = Biomes.base_name(level.def.biome)
-	if kind == "snow":
+	if gaps.is_empty() and not avalanche:
+		gaps = road.gaps
+		avalanche = Biomes.base_name(level.def.biome) == "snow"
+	kind = gaps[0].biome if not gaps.is_empty() else "snow"
+	if avalanche:
 		front = bus.chassis.position.x - 740
-	if kind == "border":
+	if gaps.any(func(g): return _what(g) == "gate"):
 		inversion = CanvasLayer.new()
 		inversion.layer = 4
 		add_child(inversion)
@@ -47,17 +55,41 @@ func _ready() -> void:
 		rim_b.color = Color("#7affd0", 0.55)
 		rim_b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		inversion.add_child(rim_b)
-	for g in road.gaps:
-		if kind == "desert" and g.index % 2 == 1:
-			_bridge(g)
-		elif kind in ["desert", "jungle", "mountain", "snow"]:
-			_platform(g)
-		if kind == "mountain":
+	for g in gaps:
+		match _what(g):
+			"bridge":
+				_bridge(g)
+			"train", "swing", "cable", "floe":
+				_platform(g)
+			"gate":
+				gates.append(Vector2(g.x0 - 330, g.x1 + 210))
+			"geyser":
+				if not g.has("pool"):
+					g["pool"] = g.liquid_y
+		if _what(g) in ["cable", "rocks"]:
 			rocks.append({"pos": Vector2(g.x1 + 270, road.surface_y(g.x1 + 270) - 330), "start": -1.0, "hit": false})
-		if kind == "border":
-			gates.append(Vector2(g.x0 - 330, g.x1 + 210))
-		if kind == "volcano":
-			g["pool"] = g.liquid_y
+
+
+## The hazard in a gap. Arcade leaves it to the world; Road Trip names it.
+func _what(g: Dictionary) -> String:
+	if g.event != "auto":
+		return g.event
+	match g.biome:
+		"desert":
+			return "bridge" if g.index % 2 == 1 else "train"
+		"jungle":
+			return "swing"
+		"mountain":
+			return "cable"
+		"snow":
+			return "floe"
+		"volcano":
+			return "geyser"
+		"moon":
+			return "sling"
+		"border":
+			return "gate"
+	return ""
 
 
 func _platform(g: Dictionary) -> void:
@@ -66,7 +98,8 @@ func _platform(g: Dictionary) -> void:
 	body.collision_mask = 0
 	var hit := CollisionShape2D.new()
 	var rect := RectangleShape2D.new()
-	var width := 155.0 if kind == "jungle" else 110.0
+	var what := _what(g)
+	var width := 155.0 if what == "swing" else 110.0
 	rect.size = Vector2(width, 7)
 	hit.shape = rect
 	hit.position.y = 3.5
@@ -74,7 +107,7 @@ func _platform(g: Dictionary) -> void:
 	body.add_child(hit)
 	var center := Vector2((g.x0 + g.x1) * 0.5, minf(g.road_y, g.land_y) - 14)
 	body.position = center
-	var item := {"body": body, "hit": hit, "center": center, "width": width, "gap": g, "fall": -1.0}
+	var item := {"body": body, "hit": hit, "center": center, "width": width, "gap": g, "fall": -1.0, "what": what}
 	platforms.append(item)
 	body.draw.connect(_draw_platform.bind(item))
 	add_child(body)
@@ -101,16 +134,16 @@ func step(dt: float) -> String:
 		if absf(center.x - pos.x) > 1050:
 			continue
 		var phase: float = time * 1.85 + item.gap.index
-		match kind:
-			"desert":
+		match item.what:
+			"train":
 				b.position = center + Vector2(64 * sin(phase), 3)
 
-			"jungle":
+			"swing":
 				b.position = center + Vector2(29 * sin(phase), 8 * cos(phase * 2))
 				b.rotation = 0.12 * sin(phase)
-			"mountain":
+			"cable":
 				b.position = center + Vector2(70 * sin(phase), -24 * cos(phase))
-			"snow":
+			"floe":
 				if absf(pos.x - center.x) < 65 and pos.y > center.y - 44 and item.fall < 0:
 					item.fall = time
 					Audio.play("creak_a", -6)
@@ -119,14 +152,14 @@ func step(dt: float) -> String:
 					b.position = center + Vector2(0, 300 * t * t)
 					item.hit.disabled = t > 0
 					b.queue_redraw()
-	if kind == "snow":
+	if avalanche:
 		front += maxf(210 + minf(time * 2, 105), bus.chassis.linear_velocity.x - 80) * dt
 		front = maxf(front, pos.x - 870)
 		if pos.x - front < 550:
 			warning = "AVALANCHE"
 		if pos.x - front < 38:
 			return "avalanche"
-	if kind == "mountain":
+	if not rocks.is_empty():
 		for r in rocks:
 			if r.hit:
 				continue
@@ -147,10 +180,11 @@ func step(dt: float) -> String:
 			elif r.pos.y > road.surface_y(r.pos.x):
 				r.hit = true
 	if kind in ["volcano", "moon"]:
-		for g in road.gaps:
-			if absf(pos.x - g.x0) > 960:
+		for g in gaps:
+			var what := _what(g)
+			if absf(pos.x - g.x0) > 960 or what not in ["geyser", "sling"]:
 				continue
-			if kind == "volcano":
+			if what == "geyser":
 				g.liquid_y = g.pool - (sin(time * 2.7 + g.index) + 1) * 26
 				g.trigger_y = g.liquid_y - 26
 				if pos.x > g.x0 + 18 and pos.x < g.x0 + 110 and pos.y < g.road_y and not used.has(g.index):
@@ -160,7 +194,7 @@ func step(dt: float) -> String:
 			elif pos.x > g.x0 and pos.x < g.x1 and pos.y < g.road_y - 90:
 				for part in [bus.chassis] + Array(bus.wheels):
 					part.apply_central_force(Vector2(18, -48) * part.mass)
-	if kind == "border":
+	if inversion:
 		flipped = false
 		for pair in gates:
 			if pos.x >= pair.x - 420.0 and pos.x < pair.x:
@@ -182,7 +216,7 @@ func step(dt: float) -> String:
 
 func _draw() -> void:
 	var x := bus.chassis.position.x
-	if kind == "snow" and absf(front - x) < 1200:
+	if avalanche and absf(front - x) < 1200:
 		var y := road.surface_y(front)
 		if is_nan(y):
 			y = bus.chassis.position.y + 40
@@ -205,7 +239,7 @@ func _draw() -> void:
 			draw_rect(Rect2(at, Vector2(size, size)), Color(1, 1, 1, 1.0 - t * 0.7))
 			if i % 5 == 0:
 				draw_rect(Rect2(at + Vector2(1, size), Vector2(size, 1)), Color("#7fa6d8"))
-	if kind == "mountain":
+	if not rocks.is_empty():
 		for r in rocks:
 			if r.hit or r.start < 0:
 				continue
@@ -219,17 +253,15 @@ func _draw() -> void:
 				24,
 				Color("#ff3636")
 			)
-	for g in road.gaps:
+	for g in gaps:
 		if absf(g.x0 - x) > 1300:
 			continue
-		match kind:
-			"desert":
-				if g.index % 2 == 0:
-					var y: float = minf(g.road_y, g.land_y) + 45
-					_trestle(g.x0, g.x1, y)
-			"jungle":
+		match _what(g):
+			"train":
+				_trestle(g.x0, g.x1, minf(g.road_y, g.land_y) + 45)
+			"swing":
 				_falls(Vector2(g.x0 + 24, g.lip_y - 270), 146, 366)
-			"mountain":
+			"cable":
 				var a := Vector2(g.x0, g.road_y - 120)
 				var b := Vector2(g.x1, g.land_y - 120)
 				for k in 2:  # track rope and haul rope
@@ -243,9 +275,9 @@ func _draw() -> void:
 						var w := 3.0 + k * 0.5
 						draw_line(Vector2(end[0].x - w, py), Vector2(end[0].x + w, py + 13), Color("#4e4866"), 2)
 					draw_rect(Rect2(end[0].x - 10, end[0].y - 8, 20, 5), Color("#ffb92c"))
-			"volcano":
+			"geyser":
 				_geyser(Vector2(g.x0 + 64, g.liquid_y), 150.0 + 20.0 * sin(time * 2.7 + g.index))
-			"moon":
+			"sling":
 				for i in 5:
 					var pt := Vector2(lerpf(g.x0, g.x1, 0.1 + i * 0.2), g.road_y - 110)
 					draw_arc(pt, 23, 0, TAU, 20, Color("#79faff77"), 3)
@@ -357,9 +389,9 @@ func _draw_platform(item: Dictionary) -> void:
 	var b: AnimatableBody2D = item.body
 	var w: float = item.width / 2
 	var dark := Color("#21182c")
-	match kind:
-		"desert", "mountain":
-			var cable := kind == "mountain"
+	match item.what:
+		"train", "cable":
+			var cable: bool = item.what == "cable"
 			var col := Color("#e54836") if not cable else Color("#ffb92c")
 			if cable:  # hanger and grip wheels
 				b.draw_line(Vector2(-26, 0), Vector2(-6, -108), dark, 4)
@@ -406,7 +438,7 @@ func _draw_platform(item: Dictionary) -> void:
 					b.draw_rect(Rect2(s * (w + 7) - 1, 37, 3, 9), Color("#8a8298"))
 			else:
 				b.draw_rect(Rect2(-w + 8, 48, w * 2 - 16, 4), dark)
-		"jungle":
+		"swing":
 			b.draw_rect(Rect2(-w, 8, w * 2, 5), dark)
 			for i in int(w * 2 / 13):  # planks, each with its own grain
 				var tone := Color("#d8984a").darkened(0.22 * fposmod(sin(i * 12.9) * 43758.5, 1.0))
@@ -425,7 +457,7 @@ func _draw_platform(item: Dictionary) -> void:
 					if i % 6 == 3:
 						b.draw_rect(Rect2(at + Vector2(1, -2), Vector2(7, 3)), Color("#4aa048"))
 				b.draw_rect(Rect2(foot - Vector2(4, 3), Vector2(8, 7)), Color("#8a5a38"))
-		"snow":
+		"floe":
 			b.draw_rect(Rect2(-w - 2, -1, w * 2 + 4, 16), Color("#3a6aa8"))
 			b.draw_rect(Rect2(-w, 0, w * 2, 13), Color("#86c8f4"))
 			b.draw_rect(Rect2(-w, 0, w * 2, 3), Color("#f0fbff"))

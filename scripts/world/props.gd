@@ -9,7 +9,8 @@ const REDRAW_STEP := 200.0  ## props are drawn this far past the view, twice ove
 
 var bus: Bus
 var terrain: Terrain
-var biome: Dictionary
+var biome: Dictionary  ## the world of whatever is being drawn (Road Trip mixes two at a border)
+var span := Vector2(-360, INF)  ## the stretch of road this instance dresses
 var perches: Array[Vector2] = []
 var trees: Array[Vector2] = []  # canopy centers (leaf bursts)
 var _items: Array[Dictionary] = []
@@ -17,6 +18,8 @@ var _blinkers: Array[PointLight2D] = []
 var _time := 0.0
 var _drawn_x := INF  # what the last redraw covered: its centre and half-width
 var _drawn_half := 0.0
+var _sways := false
+var _at := 0.0  # world x of the prop being drawn, to vary it
 
 
 func setup(t: Terrain) -> Props:
@@ -27,25 +30,34 @@ func setup(t: Terrain) -> Props:
 
 func _ready() -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = int(terrain.end_x) + hash(biome.title)
-	var x := -360.0
-	while x < terrain.end_x - 40:
+	rng.seed = int(terrain.end_x) + hash(biome.title) + int(maxf(0, span.x))
+	_sways = biome.get("floating", false)
+	var x := span.x
+	var end := minf(span.y, terrain.end_x - 40)
+	while x < end:
 		x += rng.randf_range(40, 110)
 		var y := terrain.ground_y(x)
 		if is_nan(y) or _near_gap_or_sign(x):
 			continue
+		if terrain.looks.size() > 1:
+			biome = terrain.biome_at(x, rng.randf())
+			_sways = _sways or biome.get("floating", false)
 		var kind: String = biome.decor[rng.randi() % biome.decor.size()]
 		_place(kind, Vector2(x, y), rng)
 	for s in terrain.signs:
-		var y := terrain.ground_y(s.x)
+		var y := terrain.ground_y(s.x) if _mine(s.x) else NAN
 		if not is_nan(y):
 			_add_warning_sign(Vector2(s.x, y))
+	for a in terrain.advice:
+		var y := terrain.ground_y(a.x) if _mine(a.x) else NAN
+		if not is_nan(y):
+			_items.append({"kind": "advice", "at": Vector2(a.x, y), "s": 1.0, "flip": false, "v": a.y, "biome": biome})
 	for cx in terrain.checkpoints:
-		var cy := terrain.surface_y(cx)
+		var cy := terrain.surface_y(cx) if _mine(cx) else NAN
 		if not is_nan(cy):
-			_items.append({"kind": "checkpoint", "at": Vector2(cx, cy), "s": 1.0, "flip": false})
+			_items.append({"kind": "checkpoint", "at": Vector2(cx, cy), "s": 1.0, "flip": false, "biome": biome})
 			perches.append(Vector2(cx - 18, cy - 40))
-	if terrain.finish_x > 0:
+	if terrain.finish_x > 0 and _mine(terrain.finish_x):
 		_add_bus_stop(Vector2(terrain.finish_x, terrain.surface_y(terrain.finish_x)))
 
 
@@ -54,7 +66,7 @@ func _process(delta: float) -> void:
 	if is_instance_valid(bus) and bus.rocket_firing and not bus.is_crashed:
 		_break_props()
 	var moved := absf(_view_x() - _drawn_x)
-	if biome.get("floating", false) or moved + _view_half() > _drawn_half - REDRAW_STEP * 0.5:
+	if _sways or moved + _view_half() > _drawn_half - REDRAW_STEP * 0.5:
 		queue_redraw()  # alien plants sway every frame; elsewhere, only as new ground comes up
 	for i in _blinkers.size():
 		_blinkers[i].energy = 1.2 if fmod(_time + i * 0.3, 1.0) < 0.5 else 0.15
@@ -71,9 +83,16 @@ func _view_half() -> float:
 	return 240.0 / (cam.zoom.x if cam else 0.5) + 60.0
 
 
+func _mine(x: float) -> bool:
+	return x >= span.x and x < span.y
+
+
 func _near_gap_or_sign(x: float) -> bool:
-	for g in terrain.gaps:
-		if x > g.x0 - 30 and x < g.x1 + 30:
+	var g := terrain.next_gap(x - 30)
+	if not g.is_empty() and x > g.x0 - 30:
+		return true
+	for a in terrain.advice:
+		if absf(x - a.x) < 24:
 			return true
 	for s in terrain.signs:
 		if absf(x - s.x) < 24:
@@ -82,7 +101,7 @@ func _near_gap_or_sign(x: float) -> bool:
 
 
 func _place(kind: String, at: Vector2, rng: RandomNumberGenerator) -> void:
-	var item := {"kind": kind, "at": at, "s": rng.randf_range(0.8, 1.25), "flip": rng.randf() < 0.5}
+	var item := {"kind": kind, "at": at, "s": rng.randf_range(0.8, 1.25), "flip": rng.randf() < 0.5, "biome": biome}
 	_items.append(item)
 	match kind:
 		"post":
@@ -107,7 +126,7 @@ func _place(kind: String, at: Vector2, rng: RandomNumberGenerator) -> void:
 
 
 func _add_warning_sign(at: Vector2) -> void:
-	_items.append({"kind": "warn", "at": at, "s": 1.0, "flip": false})
+	_items.append({"kind": "warn", "at": at, "s": 1.0, "flip": false, "biome": biome})
 	perches.append(at + Vector2(0, -36))
 	perches.append(at + Vector2(-5, -36))
 	var l := PointLight2D.new()
@@ -120,7 +139,7 @@ func _add_warning_sign(at: Vector2) -> void:
 
 
 func _add_bus_stop(at: Vector2) -> void:
-	_items.append({"kind": "busstop", "at": at, "s": 1.0, "flip": false})
+	_items.append({"kind": "busstop", "at": at, "s": 1.0, "flip": false, "biome": biome})
 	perches.append(at + Vector2(-24, -44))
 	var l := PointLight2D.new()
 	l.texture = LIGHT_TEX
@@ -137,7 +156,14 @@ func _draw() -> void:
 	for it in _items:
 		if absf(it.at.x - _drawn_x) > _drawn_half:
 			continue
-		var p: Vector2 = it.at + Vector2(0, 1)
+		biome = it.biome
+		_at = it.at.x
+		# Drawn around the prop's own origin: thin shapes fall apart at Road Trip coordinates.
+		var p := Vector2(0, 1)
+		draw_set_transform(it.at)
+		if it.kind == "guardrail":
+			p += it.at
+			draw_set_transform(Vector2.ZERO)
 		var s: float = it.s
 		var f := -1.0 if it.flip else 1.0
 		if it.kind not in ["guardrail", "busstop", "checkpoint"]:
@@ -169,6 +195,7 @@ func _draw() -> void:
 			"bin": _bin(p)
 			"newsbox": _newsbox(p)
 			"warn": _warn(p)
+			"advice": _advice(p, it.v)
 			"checkpoint": _checkpoint(p)
 			"alienplant": _alienplant(p, s)
 			"crystal": _crystal(p, s)
@@ -213,7 +240,7 @@ func _rock(p: Vector2, s: float) -> void:
 	for i in rows:
 		var t := float(i + 1) / rows
 		var half := w * 0.5 * (0.45 + 0.55 * sqrt(t))
-		var skew := roundf(sin(i * 1.9 + p.x) * 0.8)
+		var skew := roundf(sin(i * 1.9 + _at) * 0.8)
 		var y := p.y - rows + i
 		_r(p.x - half + skew, y, half * 2, 1, c)
 		_r(p.x - half + skew, y, half * (0.9 - t * 0.5), 1, c.lightened(0.24))
@@ -427,9 +454,9 @@ func _newsbox(p: Vector2) -> void:
 
 
 func _alienplant(p: Vector2, s: float) -> void:
-	var glow := 0.7 + 0.3 * sin(_time * 2.0 + p.x)
+	var glow := 0.7 + 0.3 * sin(_time * 2.0 + _at)
 	var stem := Color("#3a6a4a")
-	var sway := sin(_time * 1.1 + p.x) * 1.5
+	var sway := sin(_time * 1.1 + _at) * 1.5
 	for k in [-1, 0, 1]:
 		var tall := (17.0 if k == 0 else 10.0) * s
 		var tip := p + Vector2(k * 7 * s + sway, -tall)
@@ -639,6 +666,20 @@ func _warn(p: Vector2) -> void:
 	_r(c.x - 2, c.y - 12, 4, 2, Color("#ff9020"))  # blinker housing
 
 
+## A yellow advisory plate: the speed to take the next edge at, as the dial shows it.
+func _advice(p: Vector2, speed: float) -> void:
+	var ink := Color("#1a1420")
+	_r(p.x - 1, p.y - 46, 3, 46, Color("#3a3444"))
+	_r(p.x + 1, p.y - 46, 1, 46, Color("#8a849a"))
+	_r(p.x - 17, p.y - 68, 35, 24, ink)
+	_r(p.x - 16, p.y - 67, 33, 22, Color("#ffc828"))
+	_r(p.x - 16, p.y - 67, 33, 2, Color("#ffe89a"))
+	_r(p.x - 14, p.y - 64, 29, 16, ink)
+	_r(p.x - 13, p.y - 63, 27, 14, Color("#ffc828"))
+	draw_string(PixelFont.get_font(), Vector2(roundf(p.x) - 13, roundf(p.y) - 52), "%d" % (roundi(speed * 0.24 / 5.0) * 5),
+			HORIZONTAL_ALIGNMENT_CENTER, 28, 8, ink)
+
+
 func _busstop(p: Vector2) -> void:
 	var frame := Color("#3a4a6a")
 	_r(p.x - 40, p.y - 34, 2, 34, frame)
@@ -677,7 +718,7 @@ func _break_props() -> void:
 		chips.gravity = Vector2(0,380)
 		chips.scale_amount_min = 2
 		chips.scale_amount_max = 5
-		chips.color = Color("#73b74b") if item.kind in ["cactus","fern"] else Color(biome.ground.surface.top)
+		chips.color = Color("#73b74b") if item.kind in ["cactus","fern"] else Color(item.biome.ground.surface.top)
 		add_child(chips)
 		chips.finished.connect(chips.queue_free)
 		chips.emitting = true

@@ -24,6 +24,13 @@ var props: Props
 var bus: Bus
 var glow: Node2D
 
+## Road Trip splits a Life in two: `local` animals that belong to a stretch of road, and
+## the `ambient` things that follow the camera (flocks, snow, dust off the wheels).
+var span := Vector2(200, INF)
+var local := true
+var ambient := true
+var strength := 1.0  ## fades ambient life in and out at a border
+
 var _kinds: Array = []
 var _title := ""
 var _time := 0.0
@@ -49,24 +56,24 @@ var _critters: Array[Dictionary] = []
 var _critter_cd := 0.0
 
 
-func setup(t: Terrain, p: Props, glow_node: Node2D) -> Life:
+func setup(t: Terrain, p: Props, glow_node: Node2D, biome := t.biome) -> Life:
 	terrain = t
+	_kinds = biome.life
+	_title = biome.title
 	props = p
 	glow = glow_node
 	return self
 
 
 func _ready() -> void:
-	_rng.seed = 99
-	_kinds = terrain.biome.life
-	_title = terrain.biome.title
+	_rng.seed = 99 + int(maxf(0, span.x))
 	glow.draw.connect(_draw_glow)
-	if "perched" in _kinds:
+	if local and "perched" in _kinds:
 		for perch in props.perches:
 			if _rng.randf() < 0.6:
 				_add_bird(perch + Vector2(_rng.randf_range(-3, 3), 0), true)
-	var x := 200.0
-	while x < terrain.end_x:
+	var x := span.x
+	while local and x < minf(span.y, terrain.end_x):
 		var gy := terrain.ground_y(x)
 		if not is_nan(gy):
 			if ("bugs" in _kinds or "flies" in _kinds) and _rng.randf() < 0.5:
@@ -75,7 +82,7 @@ func _ready() -> void:
 				_lizards.append({"p": Vector2(x, gy), "state": "idle", "t": _rng.randf() * 3,
 					"dir": 1.0 if _rng.randf() < 0.5 else -1.0, "alpha": 1.0})
 		x += _rng.randf_range(220, 420)
-	if "bugs" in _kinds or "flies" in _kinds:
+	if local and ("bugs" in _kinds or "flies" in _kinds):
 		_buzz = AudioStreamPlayer2D.new()
 		_buzz.stream = Audio.stream("bug_buzz_loop")
 		_buzz.bus = "SFX"
@@ -84,13 +91,13 @@ func _ready() -> void:
 		add_child(_buzz)
 		_buzz.play()
 	for kind in ["snow", "ash", "embers", "dust", "fireflies", "spores"]:
-		if kind in _kinds:
+		if ambient and kind in _kinds:
 			var n: int = {"snow": 140, "ash": 60, "embers": 50, "dust": 40, "fireflies": 24, "spores": 70}[kind]
 			for i in n:
 				_flakes.append({"kind": kind, "p": Vector2(_rng.randf_range(-VIEW.x, VIEW.x), _rng.randf_range(-VIEW.y, VIEW.y)),
 					"s": _rng.randf_range(0.5, 1.0), "ph": _rng.randf() * TAU})
 	_spawn_critters()
-	if "butterflies" in _kinds:
+	if ambient and "butterflies" in _kinds:
 		for i in 6:
 			_butterflies.append({"p": Vector2(_rng.randf_range(0, 600), -40), "v": Vector2.ZERO,
 				"c": Color.from_hsv(_rng.randf(), 0.7, 1.0), "ph": _rng.randf() * TAU})
@@ -113,11 +120,11 @@ func _physics_process(delta: float) -> void:
 	_update_swarms(delta, bp)
 	_update_butterflies(delta, bp)
 	_update_lizards(delta, bp)
-	if "tumbleweeds" in _kinds:
+	if ambient and "tumbleweeds" in _kinds:
 		_update_tumbles(delta, bp, bv)
 	if "leaves" in _kinds:
 		_update_leaves(delta, bp)
-	_update_puffs(delta, grounded, bv)
+	_update_puffs(delta, grounded and ambient and strength >= 0.5, bv)
 	_update_flakes(delta)
 	_update_critters(delta, bp, bv)
 	queue_redraw()
@@ -133,7 +140,7 @@ func _add_bird(at: Vector2, perched: bool, flock := -1, vel := Vector2.ZERO) -> 
 
 
 func _update_birds(delta: float, bp: Vector2, bv: Vector2) -> void:
-	if "birds" in _kinds:
+	if ambient and "birds" in _kinds:
 		_flock_timer -= delta
 		if _flock_timer <= 0.0:
 			_flock_timer = _rng.randf_range(6, 12)
@@ -290,9 +297,9 @@ func _update_tumbles(delta: float, bp: Vector2, bv: Vector2) -> void:
 
 func _update_leaves(delta: float, bp: Vector2) -> void:
 	var rate := 5.0 if _title == "JUNGLE" else 2.5
-	if _rng.randf() < rate * delta:
+	if ambient and _rng.randf() < rate * delta:
 		_spawn_leaf(_cam + Vector2(_rng.randf_range(-VIEW.x, VIEW.x), -VIEW.y))
-	for tree in props.trees:
+	for tree in props.trees if local else []:
 		if absf(tree.x - bp.x) < 60 and _time - _tree_cd.get(tree, -99.0) > 3.0:
 			_tree_cd[tree] = _time
 			for i in 8:
@@ -359,28 +366,28 @@ func _update_flakes(delta: float) -> void:
 # --- Critters -------------------------------------------------------------------
 
 func _spawn_critters() -> void:
-	if "vultures" in _kinds:
+	if ambient and "vultures" in _kinds:
 		for i in 3:
 			_critters.append({"kind": "vulture", "p": Vector2.ZERO, "ph": i * TAU / 3, "r": _rng.randf_range(70, 110)})
-	if "jellies" in _kinds:
+	if ambient and "jellies" in _kinds:
 		for i in 6:
 			_critters.append({"kind": "jelly", "p": Vector2(_rng.randf_range(0, 900), -80), "v": Vector2.ZERO,
 				"ph": _rng.randf() * TAU})
-	if "bats" in _kinds:
+	if ambient and "bats" in _kinds:
 		for i in 10:
 			_critters.append({"kind": "bat", "p": Vector2(_rng.randf_range(0, 800), -120), "v": Vector2(60, 0),
 				"ph": _rng.randf() * TAU})
-	if "monkeys" in _kinds:
+	if local and "monkeys" in _kinds:
 		for t in props.trees:
 			if _rng.randf() < 0.5:
 				_critters.append({"kind": "monkey", "p": t + Vector2(_rng.randf_range(-10, 10), -8), "state": "idle",
 					"v": Vector2.ZERO, "t": 0.0, "dir": 1.0})
 	var ground := {"snakes": "snake", "goats": "goat", "penguins": "penguin"}
 	for key in ground:
-		if not key in _kinds:
+		if not local or not key in _kinds:
 			continue
-		var x := 250.0
-		while x < terrain.end_x - 200:
+		var x := maxf(span.x, 250.0)
+		while x < minf(span.y, terrain.end_x) - 200:
 			x += _rng.randf_range(260, 520)
 			var gy := terrain.ground_y(x)
 			if is_nan(gy):

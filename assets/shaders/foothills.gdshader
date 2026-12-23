@@ -16,6 +16,7 @@ uniform vec4 cap : source_color = vec4(0.0);
 uniform float peak = 40.0;    // tallest point of the ridge
 uniform float base_y = 200.0; // screen y of its foot
 uniform float scroll = 0.0;
+uniform float fade = 1.0;      // Road Trip: rolls in from the right over the last world's hills
 uniform float covered_y = 999.0; // the nearer ridge hides everything below this
 uniform float sun = 1.0;      // which side the light comes from: -1 left, 1 right
 
@@ -180,5 +181,5 @@ void fragment() {
 	if (kind != 3 && mist * 0.6 > dither) c = mix(c, haze.rgb, 0.13);
 	float sink = clamp((-up - 14.0) / 80.0, 0.0, 1.0);
 	c *= 1.0 - 0.34 * floor(sink * 5.0 + dither) / 5.0;
-	COLOR = vec4(c, 1.0);
+	COLOR = vec4(c, smoothstep(0.0, 1.0, clamp(fade * 1.7 - (1.0 - UV.x) * 0.7, 0.0, 1.0)));
 }

@@ -15,6 +15,16 @@ var _clouds: Array[Dictionary] = []  # {tex, x, bottom, speed, par, lift}
 var _tones: Array[Color] = []
 var _deck: ImageTexture
 
+static var _baked := {}  # look -> Clouds; baking takes long enough to drop frames
+
+
+## Clouds hold no per-sky state, so skies with the same look share one bake.
+static func cached(biome: Dictionary, weather: String) -> Clouds:
+	var key := "%s|%s|%s" % [biome.title, weather, biome.sky]
+	if not _baked.has(key):
+		_baked[key] = Clouds.new().setup(biome, weather)
+	return _baked[key]
+
 
 func setup(biome: Dictionary, weather: String) -> Clouds:
 	var rng := RandomNumberGenerator.new()

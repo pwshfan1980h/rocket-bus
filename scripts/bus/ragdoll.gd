@@ -51,8 +51,9 @@ func build(into: Node, at: Vector2, rot: float, vel: Vector2, row: int, shirt: C
 		b.body_entered.connect(_on_hit.bind(b))
 	# A violent enough ejection can rip something off before it even lands.
 	if Gore.enabled() and vel.length() > 380.0 and randf() < 0.45:
-		torso.get_tree().create_timer(randf_range(0.05, 0.25)).timeout.connect(
-				func(): if is_instance_valid(torso) and not _joints.is_empty(): _tear(_joints.keys().pick_random()))
+		var tw := torso.create_tween()  # dies with the body
+		tw.tween_interval(randf_range(0.05, 0.25))
+		tw.tween_callback(func(): if not _joints.is_empty(): _tear(_joints.keys().pick_random()))
 
 
 func _part(into: Node, pos: Vector2, rot: float, size: Vector2, color: Color, mass: float,

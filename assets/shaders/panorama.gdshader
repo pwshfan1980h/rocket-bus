@@ -8,6 +8,7 @@ uniform int light;
 uniform float distance_along;
 uniform float lift;
 uniform float storm;
+uniform float fade = 1.0; // Road Trip: rolls in from the right over the last world's mural
 uniform vec4 valley : source_color;
 
 void fragment() {
@@ -52,5 +53,5 @@ void fragment() {
 	// A little aerial perspective under the driving line keeps the vehicle distinct.
 	col = mix(col, valley.rgb, 0.08 + 0.44 * smoothstep(0.48, 1.0, v) + 0.48 * smoothstep(0.95, 1.0, v));
 	col *= 1.0 - 0.48 * smoothstep(1.0, 1.38, y);
-	COLOR = vec4(col, 1.0);
+	COLOR = vec4(col, smoothstep(0.0, 1.0, clamp(fade * 1.7 - (1.0 - UV.x) * 0.7, 0.0, 1.0)));
 }

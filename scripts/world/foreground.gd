@@ -14,6 +14,7 @@ const LONGEST := 104.0  ## or hangs lower than this from the top
 
 var terrain: Terrain
 var style := ""
+var span := Vector2(0, INF)  ## the stretch of road this instance frames
 var _items: Array[Vector3] = []  # world x, kind seed, scale
 var _time := 0.0
 var _dark: Color
@@ -21,12 +22,12 @@ var _mid: Color
 var _rim: Color
 
 
-func setup(t: Terrain) -> Foreground:
+func setup(t: Terrain, biome := t.biome) -> Foreground:
 	terrain = t
-	style = t.biome.fg
+	style = biome.fg
 	_dark = Color({"jungle": "#06140c", "pine": "#0a1420", "snowpine": "#101a2a", "cactus": "#1a0c14",
-			"spire": "#0c0406", "boulder": "#08080e", "tendril": "#040c0a", "lamppost": "#0a0610"}.get(style, "#0a0a10"))
-	var sky := Color(t.biome.sky[-1])
+			"spire": "#0c0406", "boulder": "#1b1d2b", "tendril": "#040c0a", "lamppost": "#0a0610"}.get(style, "#0a0a10"))
+	var sky := Color(biome.sky[-1])
 	if sky.get_luminance() < 0.25:  # night, space: moonlight does the work
 		sky = sky.lerp(Color("#9fb0d8"), 0.55)
 	_mid = _dark.lerp(sky, 0.13)
@@ -39,9 +40,9 @@ func _ready() -> void:
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
-	var x := 300.0
+	var x := span.x * PARALLAX + 300.0
 	var n := 0
-	while x < terrain.end_x * PARALLAX:
+	while x < minf(span.y, terrain.end_x) * PARALLAX:
 		n += 1
 		var giant := n % 5 == 0  # rare, close to the lens
 		_items.append(Vector3(x, rng.randi() % 4, rng.randf_range(1.5, 1.9) if giant else rng.randf_range(0.8, 1.3)))
@@ -246,7 +247,7 @@ func _boulder(x: float, s: float, kind: int) -> void:
 	for k in 4:  # impact pits
 		var pit := Vector2(x + (_h(k + kind) - 0.5) * r * 1.5, SIZE.y - h * (0.2 + 0.45 * _h(k * 3.0)))
 		var pw := 3 + _h(k) * 6 * s
-		_p(pit.x - pw, pit.y, pw * 2, 2, Color("#030306"))
+		_p(pit.x - pw, pit.y, pw * 2, 2, _dark.darkened(0.45))
 		_p(pit.x - pw + 1, pit.y + 2, pw * 2 - 1, 0.5, _rim)
 
 

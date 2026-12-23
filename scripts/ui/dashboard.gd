@@ -11,6 +11,7 @@ var drain := 1.0
 var perk_time := 0.0
 var perk_id := 0
 var perk_text := ""
+var trip := false  ## Road Trip shows less: the road ahead, speed and fuel
 
 
 func crew_call(id: int, message: String) -> void:
@@ -37,11 +38,12 @@ func _draw() -> void:
 	if not is_instance_valid(level.bus):
 		return
 	var bus: Bus = level.bus
-	_plate(Rect2(6, 5, 142, 36))
+	if not trip:
+		_plate(Rect2(6, 5, 142, 36))
+		_plate(Rect2(211, 33, 90, 11))
 	_plate(Rect2(156, 5, 200, 26))
 	_plate(Rect2(364, 5, 110, 36))
-	_plate(Rect2(211, 33, 90, 11))
-	for i in 4:
+	for i in 0 if trip else 4:
 		var rider: Dictionary = bus.passengers.riders[i]
 		var p := Vector2(74 + i * 18, 20)
 		draw_rect(Rect2(p, Vector2(15, 18)), Color("#3a294b"))
